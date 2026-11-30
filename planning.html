@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 28/11/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 30/11/2026 (3) · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -564,7 +564,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
     <button class="tab" onclick="window.showTab('retours',this)">💬 Retours</button>
     <button class="tab" onclick="window.showTab('objectifs',this)">📊 Objectifs</button>
     <button class="tab" id="tab-taches" onclick="window.showTab('taches',this)">✅ Tâches <span id="taches-badge" style="display:none;background:var(--rd);color:#fff;border-radius:10px;font-size:10px;padding:1px 6px;margin-left:4px;font-weight:600"></span></button>
-    <button class="tab adm" onclick="window.showTab('admin-abs',this)">Demandes</button>
+    <button class="tab adm" id="tab-demandes" onclick="window.showTab('admin-abs',this)">Demandes</button>
     <button class="tab adm" onclick="window.showTab('admin-team',this)">Équipe &amp; PIN</button>
     <button class="tab" id="tab-briefs" onclick="window.showBriefs(this)">📋 Briefs</button>
     <button class="tab adm" id="tab-codir" onclick="window.showCodir(this)">🏛 CODIR</button>
@@ -597,7 +597,8 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
         <button onclick="window.openDupWeek()" style="background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);color:#fff;padding:4px 12px;border-radius:var(--r);font-size:11px;cursor:pointer;font-family:'IBM Plex Sans',sans-serif;margin-right:6px">📋 Dupliquer la semaine</button>
         <button class="edit-exit" onclick="window.toggleEdit()">✓ Terminer</button>
       </div>
-      <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--rl);border:1px solid var(--b);">
+      <div id="rh-plannings" style="display:none"></div>
+      <div id="plan-std" style="overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--rl);border:1px solid var(--b);">
         <div style="display:none;font-size:11px;color:var(--t3);padding:4px 8px;text-align:right" id="scroll-hint">← Glisser pour voir le samedi →</div>
         <div class="ptbl" style="min-width:600px;border:none;border-radius:0;">
           <div class="pth" id="pth"></div>
@@ -1166,7 +1167,9 @@ const USERS = {
   jeremy:  {name:'Jérémy Huysschaert', short:'Jérémy',  role:'Vendeur / Acheteur',    pin:'4512', admin:false, bg:'#E6F4FF',ct:'#0B4F80', magasin:'abbeville'},
   remy:    {name:'Rémy Cardon',        short:'Rémy',    role:'Vendeur / Acheteur',    pin:'4628', admin:false, bg:'#EEF7E6',ct:'#2F6410', magasin:'abbeville'},
   julie:   {name:'Julie Vilbert',      short:'Julie',   role:'Vendeuse / Acheteuse',  pin:'4735', admin:false, bg:'#FBE9F5',ct:'#7A1F5C', magasin:'abbeville', active:false}, // supprimée le 23/10/2026
-  ludovic: {name:'Ludovic Journée',    short:'Ludovic', role:'Vendeur / Acheteur',    pin:'4851', admin:false, bg:'#F2EEFF',ct:'#45309A', magasin:'abbeville'}
+  ludovic: {name:'Ludovic Journée',    short:'Ludovic', role:'Vendeur / Acheteur',    pin:'4851', admin:false, bg:'#F2EEFF',ct:'#45309A', magasin:'abbeville'},
+  // Compte RH (30/11/2026) : lecture seule — plannings de tous les magasins sur une page + Demandes (consultation)
+  rh:      {name:'Ressources humaines', short:'RH',     role:'RH · consultation',     pin:'3191', admin:false, bg:'#EFEFED',ct:'#2A2A28', magasin:'all'}
 };
 // Collaborateurs à créer une fois dans Firestore (Équipe & PIN) au 1er login admin
 const NOUVEAUX_COLLABS_20261001 = [
@@ -1584,10 +1587,24 @@ function hhmm2hh(s){return s?s.replace(':','h'):''}
 // Clé des surcharges de planning : Allan a un planning de présence propre à chaque magasin
 // (Berck garde les clés historiques « allan-… », Abbeville utilise « allan@abbeville-… »)
 function ovKey(uid){ return (uid === 'allan' && curMag !== 'berck') ? `allan@${curMag}` : uid; }
-// Contrat hebdo (h) d'un collaborateur
-function contratH(uid){ return (STATE.contrats && STATE.contrats[uid]) || (BASE_SCHEDULE[uid] && BASE_SCHEDULE[uid].h) || 35; }
+// Contrats datés (30/11/2026) : à partir de « date », le contrat hebdo vaut « h » ; avant, « avant ».
+// Prioritaire sur la fiche Équipe & PIN (qui ne garde qu'une valeur et changerait aussi le passé).
+const CONTRAT_DEPUIS = {
+  manon:   { date: '2026-11-30', h: 35, avant: 25 },
+  anthony: { date: '2026-11-30', h: 39, avant: 35 }   // 39h à Abbeville
+};
+// Contrat hebdo (h) d'un collaborateur à une date (défaut : semaine affichée, sinon aujourd'hui)
+function contratH(uid, dISO){
+  const base = (STATE.contrats && STATE.contrats[uid]) ?? (BASE_SCHEDULE[uid] && BASE_SCHEDULE[uid].h) ?? 35;
+  if (base === 0) return 0; // forfait jours (Allan)
+  const c = CONTRAT_DEPUIS[uid];
+  if (!c) return base;
+  const ref = dISO || scopeISO || isoAuj();
+  return ref >= c.date ? c.h : c.avant;
+}
+const contratSemMins = (uid, off) => contratH(uid, iso(monday(off))) * 60;
 // Journée de formation = 1/5 du contrat (forfait) : 7h pour 35h, 5h pour 25h
-function minsFormation(uid){ return Math.round(contratH(uid) * 60 / 5); }
+function minsFormation(uid, dISO){ return Math.round(contratH(uid, dISO) * 60 / 5); }
 
 // ── COLLABORATEURS HORS OBJECTIFS ──
 // N'ont pas d'objectif individuel, mais leur marge réduit l'objectif du reste de l'équipe
@@ -1667,7 +1684,7 @@ function objMins(slot, uid, dISO){
 
 function getSlot(uid, dayKey, dateISO){
   const sl = getSlotRaw(uid, dayKey, dateISO);
-  if(sl && sl.type === 'form' && uid !== 'allan') return {...sl, mins: minsFormation(uid)};
+  if(sl && sl.type === 'form' && uid !== 'allan') return {...sl, mins: minsFormation(uid, dateISO)};
   return sl;
 }
 function getSlotRaw(uid, dayKey, dateISO){
@@ -1729,8 +1746,8 @@ function absStatus(uid,dateISO){
 function magasinFerme(dateISO){return !!dateISO && MAGASIN_FERME_MD.includes(dateISO.slice(5));}
 function isFerie(dateISO){return!!nomFerie(dateISO);}
 function isSolidarite(dateISO){return dateISO===SOLIDARITE_DATE;}
-function ferieChomeMins(uid){return(BASE_SCHEDULE[uid].h*60)/5;}
-function solidariteH(uid){return 7*(BASE_SCHEDULE[uid].h/35);}
+function ferieChomeMins(uid,dISO){return(contratH(uid,dISO)*60)/5;}
+function solidariteH(uid,dISO){return 7*(contratH(uid,dISO)/35);}
 
 function getDayIndex(dateISO){
   const[y,m,d]=dateISO.split('-').map(Number);
@@ -1753,7 +1770,7 @@ function ferieChomeMinsForWeek(uid,off){
   const mon=monday(off);
   let c=0;
   DAYS.forEach((_,i)=>{const dt=new Date(mon);dt.setDate(mon.getDate()+i);if(isFerieChome(uid,iso(dt)))c++;});
-  return c*ferieChomeMins(uid);
+  return c*ferieChomeMins(uid,iso(mon));
 }
 
 // Minutes de congé/absence indemnisée (CP, maladie, perso, autre) sur la semaine — hors repos_echange (non payé)
@@ -1767,15 +1784,15 @@ function congeMinsForWeek(uid,off){
     if(abs==='approved'){
       const absInfo=STATE.absences.find(x=>x.uid===uid&&dateISO>=x.start&&dateISO<=x.end&&x.status==='approved');
       const type=absInfo?.type||'';
-      if(type!=='repos_echange') c+=cpMinsForDay(uid);
+      if(type!=='repos_echange') c+=cpMinsForDay(uid,dateISO);
     }
   });
   return c;
 }
 
 // Retourne les minutes correspondant à 1 journée de CP (contrat / 5 jours ouvrés)
-function cpMinsForDay(uid) {
-  const h = BASE_SCHEDULE[uid].h;
+function cpMinsForDay(uid, dISO) {
+  const h = contratH(uid, dISO);
   if(h === 0) return 0; // forfait jours
   return Math.round((h * 60) / 5); // ex: 35h → 420min/5 = 84min = 7h
 }
@@ -1794,7 +1811,7 @@ function weekMins(uid,off){
       const type=absInfo?.type||'';
       // CP, maladie → comptés comme heures payées
       // repos_echange → ne compte pas (récup non payée)
-      if(type!=='repos_echange') return tot+cpMinsForDay(uid);
+      if(type!=='repos_echange') return tot+cpMinsForDay(uid,dateISO);
       return tot;
     }
     if(abs==='repos_echange') return tot; // récup non payée
@@ -1805,7 +1822,7 @@ function weekMins(uid,off){
   },0);
   return p+ferieChomeMinsForWeek(uid,off);
 }
-function weekBudget(uid,off){if(BASE_SCHEDULE[uid].h===0)return 0;return(BASE_SCHEDULE[uid].h*60)-ferieChomeMinsForWeek(uid,off);}
+function weekBudget(uid,off){if(BASE_SCHEDULE[uid].h===0)return 0;return contratSemMins(uid,off)-ferieChomeMinsForWeek(uid,off);}
 
 function weekMinsWithOverride(uid,off,oDayKey,oMins){
   if(BASE_SCHEDULE[uid].h===0)return 0;
@@ -1817,7 +1834,7 @@ function weekMinsWithOverride(uid,off,oDayKey,oMins){
     if(abs==='approved'){
       const absInfo=STATE.absences.find(x=>x.uid===uid&&dateISO>=x.start&&dateISO<=x.end&&x.status==='approved');
       const type=absInfo?.type||'';
-      if(type!=='repos_echange') return tot+cpMinsForDay(uid);
+      if(type!=='repos_echange') return tot+cpMinsForDay(uid,dateISO);
       return tot;
     }
     if(abs==='repos_echange') return tot;
@@ -1957,9 +1974,9 @@ function tryLogin(){
       seedNouveauxCollabs();
       // Afficher les éléments admin si l'utilisateur est admin
       majVisibiliteDroits(uid);
-      renderAll();updateNotifBadge();verifierSignatureAuLogin(uid);
-      // Les collaborateurs arrivent directement sur leurs tâches (Allan garde le planning)
-      if(uid!=='allan') showTab('taches', document.getElementById('tab-taches'));
+      renderAll();updateNotifBadge();if(!estRH(uid))verifierSignatureAuLogin(uid);
+      // Les collaborateurs arrivent directement sur leurs tâches (Allan et le compte RH gardent le planning)
+      if(uid!=='allan'&&!estRH(uid)) showTab('taches', document.getElementById('tab-taches'));
       updateTachesBadge();
     });
   }else{
@@ -2049,8 +2066,8 @@ function slotHTML(uid,dayKey,dateISO){
   if(magasinFerme(dateISO)){
     const name=nomFerie(dateISO)||'Fermeture';
     const isSol=isSolidarite(dateISO);
-    const solTxt=isSol?`<div class="pause-tag" style="color:var(--rd)">Solidarité ${solidariteH(uid).toFixed(1)}h (non rém.)</div>`:'';
-    return`<div class="sl sf" style="font-size:9px">🔒 Férié chômé</div><div class="pause-tag">${name}</div><div class="pause-tag" style="color:var(--am)">${mh(ferieChomeMins(uid))} payés (1/5)</div>${solTxt}`;
+    const solTxt=isSol?`<div class="pause-tag" style="color:var(--rd)">Solidarité ${solidariteH(uid,dateISO).toFixed(1)}h (non rém.)</div>`:'';
+    return`<div class="sl sf" style="font-size:9px">🔒 Férié chômé</div><div class="pause-tag">${name}</div><div class="pause-tag" style="color:var(--am)">${mh(ferieChomeMins(uid,dateISO))} payés (1/5)</div>${solTxt}`;
   }
   // Repos échange
   if(abs==='repos_echange'){
@@ -2060,7 +2077,7 @@ function slotHTML(uid,dayKey,dateISO){
   // Férié chômé
   if(isFerieChome(uid,dateISO)){
     const name=nomFerie(dateISO)||'Férié';
-    return`<div class="sl sf" style="font-size:9px">Férié chômé</div><div class="pause-tag">${name}</div><div class="pause-tag" style="color:var(--am)">${mh(ferieChomeMins(uid))} payés (1/5)</div>`;
+    return`<div class="sl sf" style="font-size:9px">Férié chômé</div><div class="pause-tag">${name}</div><div class="pause-tag" style="color:var(--am)">${mh(ferieChomeMins(uid,dateISO))} payés (1/5)</div>`;
   }
   // Férié travaillé
   if(isFerie(dateISO)){
@@ -2151,7 +2168,7 @@ function slotHTMLBase(uid,dayKey,dateISO,abs){
     case'full':return`<div class="prep-tag">▸ ${s.prep} prépa</div><div class="sl sw">${s.mat}</div><div class="sl sw" style="margin-top:1px">${s.apm}</div><div class="pause-tag">pause 10min (non rém.)</div>${note}`;
     case'apm': return`<div class="sl sw">${s.apm}</div><div class="pause-tag">pause 10min (non rém.)</div>${note}`;
     case'mat': return`<div class="prep-tag">▸ ${s.prep} prépa</div><div class="sl sw">${s.mat}</div>${note}`;
-    case'form':return`<div class="sl sf">Formation (${mh(s.mins||minsFormation(uid))} · 1/5 contrat)</div><div class="pause-tag">${s.detail||''}</div><div class="pause-tag" style="color:var(--am)">contrat ✓ · hors objectifs</div>`;
+    case'form':return`<div class="sl sf">Formation (${mh(s.mins||minsFormation(uid,dateISO))} · 1/5 contrat)</div><div class="pause-tag">${s.detail||''}</div><div class="pause-tag" style="color:var(--am)">contrat ✓ · hors objectifs</div>`;
     case'off': return`<div class="sl so">Repos</div>`;
     case'work':return`<div class="sl sw">${(s.start||'')}${s.end?'–'+s.end:''}</div>${note}`;
     default:   return'';
@@ -2163,7 +2180,47 @@ function slotHTMLBase(uid,dayKey,dateISO,abs){
 // ═══════════════════════════════════════════════════════
 function renderAll(){renderPlanning();renderMyAbs();}
 
+// ── Compte RH (30/11/2026) ──
+function estRH(uid){ return uid === 'rh'; }
+// Exécute fn(mag) pour chaque magasin, avec curMag / SIDS du magasin pour la semaine affichée, puis restaure.
+function pourChaqueMagasin(fn){
+  const magAvant = curMag, scopeAvant = scopeISO;
+  MAGASINS.forEach(mag => { curMag = mag; applyMagasinScope(iso(monday(woff))); fn(mag); });
+  curMag = magAvant; scopeISO = scopeAvant; applyMagasinScope();
+}
+let _rhRendu = false;
+function renderPlanningRH(){
+  const zone = document.getElementById('rh-plannings'), std = document.getElementById('plan-std');
+  if (!zone) return;
+  zone.style.display = 'block'; if (std) std.style.display = 'none';
+  let h = '';
+  _rhRendu = true;
+  try {
+    pourChaqueMagasin(mag => {
+      renderPlanning();
+      const g = id => (document.getElementById(id) || {}).innerHTML || '';
+      h += `<div style="margin:14px 0 6px;font-weight:600;font-size:14px;display:flex;align-items:center;gap:8px"><span style="background:var(--tx);color:#fff;border-radius:4px;padding:2px 10px">${MAGASIN_LBL[mag] || mag}</span></div>
+        <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:var(--rl);border:1px solid var(--b);margin-bottom:10px">
+          <div class="ptbl" style="min-width:600px;border:none;border-radius:0;">
+            <div class="pth">${g('pth')}</div><div class="ev-row">${g('ev-row')}</div><div>${g('pbody')}</div><div class="ptot">${g('ptot')}</div>
+          </div></div>`;
+    });
+  } finally { _rhRendu = false; }
+  zone.innerHTML = h;
+  const al = document.getElementById('alerte-saisie'); if (al) al.style.display = 'none';
+}
+function droitsRH(){
+  // Onglets visibles : Planning + Demandes (consultation)
+  document.querySelectorAll('.tabs > .tab').forEach(t => {
+    const ok = t === document.querySelector('.tabs > .tab') || t.id === 'tab-demandes';
+    t.style.display = ok ? (t.classList.contains('adm') ? 'block' : '') : 'none';
+  });
+  document.querySelectorAll('.plan-mgr').forEach(e => e.style.display = 'none');
+  const hm = document.getElementById('hmag'); if (hm) hm.textContent = 'Tous les magasins'; document.title = 'Planning — RH';
+}
+
 function renderPlanning(){
+  if (estRH(cur) && !_rhRendu) return renderPlanningRH();
   scopeSemaine(woff); // équipe du magasin pour la semaine affichée (affectations datées)
   const mon=monday(woff);
   const dates=DAYS.map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d;});
@@ -2277,7 +2334,7 @@ function renderPlanning(){
     bH+='</div>';
     // Bande signature pour le salarié connecté
     if(!isAdm&&cur===uid){
-      const wm=weekMins(uid,woff),cm=BASE_SCHEDULE[uid].h*60,ft=ferieChomeMinsForWeek(uid,woff),cg=congeMinsForWeek(uid,woff),wk=wm-ft-cg,bg=weekBudget(uid,woff),diff=wm-cm;
+      const wm=weekMins(uid,woff),cm=contratSemMins(uid,woff),ft=ferieChomeMinsForWeek(uid,woff),cg=congeMinsForWeek(uid,woff),wk=wm-ft-cg,bg=weekBudget(uid,woff),diff=wm-cm;
       const cls=diff>0?'hbad':diff<-30?'hwrn':'hok';
       const dtxt=diff===0?`<span class="hok">✓ Conforme (${mh(cm)})</span>`:diff>0?`<span class="hbad">⚠ +${mh(diff)} — dépasse le contrat</span>`:`<span class="hwrn">−${mh(Math.abs(diff))} sous le contrat</span>`;
       let detParts=[`Travaillé : ${mh(wk)}`];
@@ -2304,7 +2361,7 @@ function renderPlanning(){
   if(isAdm){
     let gH='',al='';
     SIDS.forEach(uid=>{
-      const wm=weekMins(uid,woff),cm=BASE_SCHEDULE[uid].h*60,ft=ferieChomeMinsForWeek(uid,woff),cg=congeMinsForWeek(uid,woff),wk=wm-ft-cg,bg=weekBudget(uid,woff),diff=wm-cm;
+      const wm=weekMins(uid,woff),cm=contratSemMins(uid,woff),ft=ferieChomeMinsForWeek(uid,woff),cg=congeMinsForWeek(uid,woff),wk=wm-ft-cg,bg=weekBudget(uid,woff),diff=wm-cm;
       const cls=diff>0?'hitem-bad':diff<-60?'hitem-warn':'hitem-ok';
       const vcls=diff>0?'hbad2':diff<-60?'hwrn2':'hok2';
       const dtxt=diff===0?'✓':diff>0?`+${mh(diff)} ⚠`:`−${mh(Math.abs(diff))}`;
@@ -2373,10 +2430,11 @@ function renderSigPage(){
     const u=USERS[uid];
     const ini=u.name.split(' ').map(w=>w[0]).join('').slice(0,2);
     const sig=STATE.signatures[`${uid}-${wk}`];
-    const wm=weekMins(uid,sigOff),cm=BASE_SCHEDULE[uid].h*60,ft=ferieChomeMinsForWeek(uid,sigOff);
+    const wm=weekMins(uid,sigOff),cm=contratSemMins(uid,sigOff),ft=ferieChomeMinsForWeek(uid,sigOff);
     // Résumé semaine
     let weekSummary='';
     let workedDays=[];
+    let pauseMin=0; // pauses non rémunérées (10 min l'après-midi), 30/11/2026
     DAYS.forEach((d,i)=>{
       const dt=new Date(mon);dt.setDate(mon.getDate()+i);
       const dISO=iso(dt);
@@ -2390,7 +2448,8 @@ function renderSigPage(){
         if(s.type==='form'){workedDays.push(`${DLBL[i]}: Formation`);}
         else if(s.type==='full'||s.type==='mat'||s.type==='apm'||s.type==='sat'){
           const times=[s.mat,s.apm].filter(Boolean).join(' / ');
-          workedDays.push(`${DLBL[i]}: ${times}`);
+          const pz=(s.apm&&s.type!=='mat')?10:0; pauseMin+=pz;
+          workedDays.push(`${DLBL[i]}: ${times}${pz?` <span style="color:var(--am)">(pause ${pz} min non rém.)</span>`:''}`);
         }
       }
     });
@@ -2403,7 +2462,8 @@ function renderSigPage(){
       <div class="sig-name">${u.name}</div>
       <div class="sig-hours">${u.role.split('·')[0].trim()}</div>
       <div style="font-size:10px;color:var(--t2);margin-bottom:8px;line-height:1.5">${weekSummary}</div>
-      <div style="font-size:11px;font-weight:500;color:var(--t2);margin-bottom:3px">Total planifié : <b style="color:var(--tx)">${mh(wm)}</b> / ${mh(cm)}${ft>0?` (dont ${mh(ft)} férié)`:''}</div>`;
+      <div style="font-size:11px;font-weight:500;color:var(--t2);margin-bottom:3px">Total planifié : <b style="color:var(--tx)">${mh(wm)}</b> / ${mh(cm)}${ft>0?` (dont ${mh(ft)} férié)`:''}</div>
+      ${pauseMin?`<div style="font-size:10.5px;color:var(--am);margin-bottom:3px">⏱ Pauses non rémunérées : <b>${pauseMin} min</b> sur la semaine (déjà déduites du total)</div>`:''}`;
 
     if(sig){
       h+=`<div class="sig-area" style="cursor:default"><img src="${sig.drawing}" style="width:100%;height:100%;object-fit:contain"></div>
@@ -2682,8 +2742,15 @@ function detailHtml(uid){
 window.toggleSoldeDetail=function(uid){ soldesOuverts.has(uid)?soldesOuverts.delete(uid):soldesOuverts.add(uid); renderSoldesAdmin(); };
 window.toggleSoldesTous=function(){ const ids=salariesDecompte(); if(ids.every(u=>soldesOuverts.has(u))) soldesOuverts.clear(); else ids.forEach(u=>soldesOuverts.add(u)); renderSoldesAdmin(); };
 
+let _rhSoldes=false;
 function renderSoldesAdmin(){
   const el=document.getElementById('soldes-card'); if(!el) return;
+  if(estRH(cur) && !_rhSoldes){
+    let h=''; _rhSoldes=true;
+    try { pourChaqueMagasin(mag=>{ renderSoldesAdmin(); h+=`<div style="font-weight:600;margin:4px 0 6px">${MAGASIN_LBL[mag]||mag}</div>`+el.innerHTML.replace(/<button onclick="window\.openSoldesModal\(\)"[^>]*>[^<]*<\/button>/g,'').replace(/<button onclick="window\.toggleSoldesTous\(\)"[^>]*>[^<]*<\/button>/g,'')+'<div style="height:14px"></div>'; }); }
+    finally { _rhSoldes=false; }
+    el.innerHTML=h; return;
+  }
   const S=getSoldes(); const ids=salariesDecompte();
   const th='style="text-align:right;padding:5px 8px;font-weight:600;color:var(--t2);font-size:11px;white-space:nowrap"';
   const td='style="text-align:right;padding:5px 8px;font-family:\'IBM Plex Mono\',monospace;font-size:12px"';
@@ -2760,6 +2827,7 @@ function majApercuDemande(){
 ['atype','astart','aend'].forEach(id=>document.getElementById(id)?.addEventListener('change',majApercuDemande));
 
 window.openSoldesModal=function(){
+  if(estRH(cur)) return;
   const S=getSoldes(); const ids=salariesDecompte();
   const inp='style="width:70px;padding:5px 6px;border:1px solid #ddd;border-radius:5px;font-size:12px;text-align:right"';
   const lignes=ids.map(u=>{const v=S.vals[u]||{};return `<tr><td style="padding:3px 6px;font-size:12px">${nomComplet(u)}</td>
@@ -2828,25 +2896,27 @@ function renderMyAbs(){
 //  ADMIN ABSENCES
 // ═══════════════════════════════════════════════════════
 function renderAdminAbs(){
+  const lecture = estRH(cur);
   const pend=STATE.absences.filter(a=>a.status==='pending');
   const hist=STATE.absences.filter(a=>a.status!=='pending');
   let pH=pend.length===0?'<span style="font-size:11px;color:var(--t3)">Aucune demande.</span>':'';
   pend.forEach(a=>{
-    pH+=`<div class="pitem"><div><div class="pname">${USERS[a.uid].name}</div><div class="pdet">${ALBL[a.type]||a.type} · ${a.start} → ${a.end}${a.comment?' · '+a.comment:''}${(()=>{const c=a.type==='conges'?'cp':a.type==='rtt'?'rtt':null;if(!c)return '';const n=joursDecomptes(a.start,a.end,getSoldes().arrete);const d=decompte(a.uid,c);if(d.solde===null)return ` · <b>${fmtJ(n)} j</b>`;const dp=dispoAu(a.uid,c,a.start);return ` · <b>${fmtJ(n)} j</b> · dispo ${c==='cp'?(a.start<=(getSoldes().echeanceCP||'9999')?'N-1':'CP en cours'):'RTT'} : ${fmtJ(dp)} j · reste après : <b style="color:${dp-n<0?'var(--rd)':'var(--gn)'}">${fmtJ(dp-n)} j</b>`;})()}</div></div><div class="pbtns"><button class="okbtn" onclick="window.decide(${a.id},'approved')">✓ Approuver</button><button class="nobtn" onclick="window.decide(${a.id},'refused')">✗ Refuser</button></div></div>`;
+    pH+=`<div class="pitem"><div><div class="pname">${USERS[a.uid].name}</div><div class="pdet">${ALBL[a.type]||a.type} · ${a.start} → ${a.end}${a.comment?' · '+a.comment:''}${(()=>{const c=a.type==='conges'?'cp':a.type==='rtt'?'rtt':null;if(!c)return '';const n=joursDecomptes(a.start,a.end,getSoldes().arrete);const d=decompte(a.uid,c);if(d.solde===null)return ` · <b>${fmtJ(n)} j</b>`;const dp=dispoAu(a.uid,c,a.start);return ` · <b>${fmtJ(n)} j</b> · dispo ${c==='cp'?(a.start<=(getSoldes().echeanceCP||'9999')?'N-1':'CP en cours'):'RTT'} : ${fmtJ(dp)} j · reste après : <b style="color:${dp-n<0?'var(--rd)':'var(--gn)'}">${fmtJ(dp-n)} j</b>`;})()}</div></div>${lecture?'':`<div class="pbtns"><button class="okbtn" onclick="window.decide(${a.id},'approved')">✓ Approuver</button><button class="nobtn" onclick="window.decide(${a.id},'refused')">✗ Refuser</button></div>`}</div>`;
   });
   document.getElementById('pendlist').innerHTML=pH;
   let hH=hist.length===0?'<span style="font-size:11px;color:var(--t3)">Aucun historique.</span>':'';
   hist.slice().reverse().forEach(a=>{
     const sc={approved:'p-ok',refused:'p-no'}[a.status];
     const sl={approved:'Approuvée',refused:'Refusée'}[a.status];
-    const editBtn=(a.status==='approved'||a.status==='refused')?`<button onclick="window.editAbs(${a.id})" style="font-size:10px;padding:2px 8px;border:1px solid var(--brd);background:var(--s2);border-radius:4px;cursor:pointer;margin-left:6px">✏️ Corriger</button>`:''
-    hH+=`<div class="aitem" style="margin-bottom:5px"><div><div class="adate">${USERS[a.uid].short} · ${ALBL[a.type]||a.type}</div><div class="areason">${a.start} → ${a.end}</div></div><div style="display:flex;align-items:center"><span class="pill ${sc}">${sl}</span>${editBtn}</div></div>`;
+    const editBtn=(!lecture&&(a.status==='approved'||a.status==='refused'))?`<button onclick="window.editAbs(${a.id})" style="font-size:10px;padding:2px 8px;border:1px solid var(--brd);background:var(--s2);border-radius:4px;cursor:pointer;margin-left:6px">✏️ Corriger</button>`:''
+    hH+=`<div class="aitem" style="margin-bottom:5px"><div><div class="adate">${USERS[a.uid].short}${lecture?' ('+(MAGASIN_LBL[userMagasin(a.uid,a.start)]||'').replace('Easy Cash ','')+')':''} · ${ALBL[a.type]||a.type}</div><div class="areason">${a.start} → ${a.end}</div></div><div style="display:flex;align-items:center"><span class="pill ${sc}">${sl}</span>${editBtn}</div></div>`;
   });
   document.getElementById('histlist').innerHTML=hH;
   renderSoldesAdmin();
 }
 
 function decide(id,status){
+  if(estRH(cur))return;
   const a=STATE.absences.find(x=>x.id===id);
   if(!a)return;
   a.status=status;
@@ -2865,6 +2935,7 @@ function decide(id,status){
 }
 
 window.editAbs = function(id) {
+  if(estRH(cur)) return;
   const a = STATE.absences.find(x=>x.id===id);
   if(!a) return;
   const types = Object.entries(ALBL).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${v}</option>`).join('');
@@ -2956,7 +3027,7 @@ function renderFeriesTable(){
     cols.forEach(uid=>{
       if(avantOuv || !dansEquipe(uid,d)){ fH+=`<td style="text-align:center"><span style="font-size:10px;color:var(--t3)">—</span></td>`; return; }
       const chome=isFerieChome(uid,d);
-      const mins=ferieChomeMins(uid);
+      const mins=ferieChomeMins(uid,d);
       if(ferme||di===0||chome){
         fH+=`<td style="text-align:center"><span style="font-size:10px;color:var(--am)">Chômé<br><span style="font-family:'IBM Plex Mono',monospace">${mh(mins)}</span></span></td>`;
         totaux[uid].chome++;totaux[uid].mins+=mins;
@@ -3008,7 +3079,7 @@ function openModal(uid,dayKey){
   const dayLabel=DLBL[dayIdx];
 
   document.getElementById('modal-title').textContent=`${USERS[uid].short} — ${dayLabel} ${fmt(dt)}`;
-  document.getElementById('modal-sub').textContent=BASE_SCHEDULE[uid].h>0?`Contrat : ${BASE_SCHEDULE[uid].h}h/sem`:'Forfait jours';
+  document.getElementById('modal-sub').textContent=BASE_SCHEDULE[uid].h>0?`Contrat : ${contratH(uid,dateISO)}h/sem`:'Forfait jours';
 
   // Allan (forfait jours) : interface simplifiée avec cases à cocher
   if(BASE_SCHEDULE[uid].h===0){
@@ -3066,7 +3137,7 @@ function slotMinsFromInputs(){
   const type=document.getElementById('m-type').value;
   if(type==='off')return 0;
   let t=0;
-  if(type==='form') return modalCtx ? minsFormation(modalCtx.uid) : 420;
+  if(type==='form') return modalCtx ? minsFormation(modalCtx.uid, modalCtx.dateISO) : 420;
   const ms=hhmm2m(document.getElementById('m-mat-s').value),me=hhmm2m(document.getElementById('m-mat-e').value);
   const as=hhmm2m(document.getElementById('m-apm-s').value),ae=hhmm2m(document.getElementById('m-apm-e').value);
   if((type==='full'||type==='mat'||type==='sat')&&me>ms)t+=me-ms;
@@ -3094,7 +3165,7 @@ function updatePreview(){
   const{uid,dayKey}=modalCtx;
   const slotM=slotMinsFromInputs();
   const weekM=weekMinsWithOverride(uid,woff,dayKey,slotM);
-  const contractM=BASE_SCHEDULE[uid].h*60;
+  const contractM=contratSemMins(uid,woff);
   const ft=ferieChomeMinsForWeek(uid,woff);
   const bg=contractM-ft;
   const diff=weekM-contractM;
@@ -3134,7 +3205,7 @@ function saveSlot(){
     else if(type==='form'){
       const fm=(ms&&me&&hhmm2m(me)>hhmm2m(ms))?`${hhmm2hh(ms)}–${hhmm2hh(me)}`:null;
       const fa=(as&&ae&&hhmm2m(ae)>hhmm2m(as))?`${hhmm2hh(as)}–${hhmm2hh(ae)}`:null;
-      newSlot={type:'form',label:'Formation',detail:[fm,fa].filter(Boolean).join(' | ')||'Formation',mat:fm,apm:fa,mins:minsFormation(uid)};
+      newSlot={type:'form',label:'Formation',detail:[fm,fa].filter(Boolean).join(' | ')||'Formation',mat:fm,apm:fa,mins:minsFormation(uid,modalCtx&&modalCtx.dateISO)};
     }
     else{
       const matStr=(type==='full'||type==='mat'||type==='sat')?`${hhmm2hh(ms)}–${hhmm2hh(me)}`:null;
@@ -3584,6 +3655,10 @@ function peutGererPlanning(uid) {
 function majVisibiliteDroits(uid) {
   document.querySelectorAll('.adm').forEach(e => e.style.display = isAdmin(uid) ? 'block' : 'none');
   document.querySelectorAll('.plan-mgr').forEach(e => e.style.display = peutGererPlanning(uid) ? 'inline-block' : 'none');
+  document.querySelectorAll('.tabs > .tab').forEach(t => { if (!t.classList.contains('adm')) t.style.display = ''; });
+  const rz = document.getElementById('rh-plannings'), ps = document.getElementById('plan-std');
+  if (estRH(uid)) { const td = document.getElementById('tab-demandes'); if (td) td.style.display = 'block'; droitsRH(); }
+  else { if (rz) rz.style.display = 'none'; if (ps) ps.style.display = ''; }
 }
 function isAdmin(uid) {
   if (!uid) return false;
@@ -3888,7 +3963,7 @@ function renderCollabMgr(){
       <div class="av" style="width:30px;height:30px;font-size:10px;background:${c.bg||'#EEE'};color:${c.ct||'#333'};border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:600">${ini}</div>
       <div>
         <div style="font-weight:500;font-size:12px">${c.nom}${c.admin?'<span style="font-size:9px;background:var(--bl-l);color:var(--bl);border:1px solid var(--bl-b);padding:1px 6px;border-radius:10px;margin-left:6px">Admin</span>':''}${c.id!=='allan'&&estHorsObjectifs(c.id)?'<span style="font-size:9px;background:var(--s3);color:var(--vl);border:1px solid var(--bm);padding:1px 6px;border-radius:10px;margin-left:6px">Hors objectifs</span>':''}</div>
-        <div style="font-size:10px;color:var(--t3)">${c.role||''} · ${c.h===0?'Forfait jours':c.h+'h/sem'} · PIN: ${c.pin} · 🏬 ${c.id==='allan'?'Tous':(MAGASIN_LBL[c.magasin||USERS[c.id]?.magasin||'berck']||'').replace('Easy Cash ','')}${(c.magasins_acces||USERS[c.id]?.magasins_acces||[]).length?' (+ accès '+(c.magasins_acces||USERS[c.id]?.magasins_acces).map(m=>(MAGASIN_LBL[m]||m).replace('Easy Cash ','')).join(', ')+')':''}</div>
+        <div style="font-size:10px;color:var(--t3)">${c.role||''} · ${c.h===0?'Forfait jours':(CONTRAT_DEPUIS[c.id]?contratH(c.id,isoAuj())+'h/sem (depuis le '+CONTRAT_DEPUIS[c.id].date.split('-').reverse().join('/')+', avant '+CONTRAT_DEPUIS[c.id].avant+'h)':c.h+'h/sem')} · PIN: ${c.pin} · 🏬 ${c.id==='allan'?'Tous':(MAGASIN_LBL[c.magasin||USERS[c.id]?.magasin||'berck']||'').replace('Easy Cash ','')}${(c.magasins_acces||USERS[c.id]?.magasins_acces||[]).length?' (+ accès '+(c.magasins_acces||USERS[c.id]?.magasins_acces).map(m=>(MAGASIN_LBL[m]||m).replace('Easy Cash ','')).join(', ')+')':''}</div>
       </div>
       ${visCases}
       <div style="font-size:10px;color:${signed?'var(--gn)':'var(--t3)'}">${signed?'✓ Signé':'Non signé'}</div>
@@ -4992,11 +5067,11 @@ function closeEvModal(){
 }
 
 function renderEvListEdit(){
-  const list=document.getElementById('ev-list');
+  const list=document.getElementById('ev-list-edit'); // corrigé 30/11/2026 (l'id était 'ev-list' → liste jamais affichée)
   if(!list)return;
   if(!evTemp.length){list.innerHTML='<div style="font-size:11px;color:var(--t3);padding:4px 0">Aucun événement</div>';return;}
   list.innerHTML=evTemp.map((e,i)=>`<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-    <span style="flex:1;font-size:12px;background:var(--s2);padding:5px 9px;border-radius:var(--r)">${e}</span>
+    <input value="${String(e).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')}" oninput="window.evEdit(${i},this.value)" style="flex:1;font-size:12px;background:var(--s2);padding:5px 9px;border:1px solid var(--b);border-radius:var(--r);font-family:'IBM Plex Sans',sans-serif">
     <button onclick="window.evDel(${i})" style="padding:4px 9px;background:var(--rd-l);color:var(--rd);border:1px solid var(--rd-b);border-radius:var(--r);cursor:pointer;font-size:12px">✕</button>
   </div>`).join('');
 }
@@ -5010,6 +5085,7 @@ function addEvItem(){
   renderEvListEdit();
 }
 
+function evEdit(i,v){ if(i>=0&&i<evTemp.length) evTemp[i]=v; }
 function evDel(i){
   evTemp.splice(i,1);
   renderEvListEdit();
@@ -5435,7 +5511,7 @@ const eur = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFr
 const pc1 = n => (Math.round(n * 10) / 10).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %';
 
 function calculPrime(uid, monthKey){
-  const h = contratH(uid);
+  const h = contratH(uid, monthKey + '-28'); // contrat en fin de mois (même règle que le statut objectifs)
   const base = PRIME_BASE_35H * Math.min(h, 35) / 35;
   const mag = perfMagasinMois(monthKey);
   const pal = palierPrime(mag.pct);
@@ -5985,7 +6061,7 @@ window.toggleNsel=toggleNsel; window.cancelNsel=cancelNsel;
 window.openNassign=openNassign; window.pickNchip=pickNchip; window.confirmNassign=confirmNassign; window.closeCollabModal=closeCollabModal;
 window.saveCollab=saveCollab; window.openDelCollab=openDelCollab; window.confirmDelCollab=confirmDelCollab;
 window.closeEvModal=closeEvModal; window.saveEv=saveEv;
-window.addEvItem=addEvItem; window.renderEvListEdit=renderEvListEdit; window.evDel=evDel;
+window.addEvItem=addEvItem; window.renderEvListEdit=renderEvListEdit; window.evDel=evDel; window.evEdit=evEdit;
 // Exposer les fonctions internes pour le script classique
 window._saveState=saveState;
 window._renderPlanning=renderPlanning;
