@@ -1808,19 +1808,29 @@ loadData();
 //  RÉALISÉ VS OBJECTIF
 // ═══════════════════════════════════════════════════════
 const VENDEUR_TAB = 'Marge_par_vendeur';
-const COEFS_RVO = { anthony:20, cathy:50, hubert:100, manon:100, kevin:50 };
+// Abbeville (07/12/2026, décision Allan) : % vente Anthony 20, Jérémy 60, Rémy 20, Ludovic 100.
+// Éligibilité aux primes : Anthony tout de suite ; les autres après 30 jours révolus depuis la signature du contrat (04/12/2026), comptés à partir de février 2027.
+const ABB = (typeof MAG !== 'undefined' && MAG === 'abbeville');
+// Décision Allan 07/12/2026 : pas de prorata en janvier → primes à partir du mois de février 2027 (1er mois complet après les 30 jours).
+const PRIME_DES = ABB ? { jeremy: new Date(2027, 1, 1), remy: new Date(2027, 1, 1), ludovic: new Date(2027, 1, 1) } : {};
+const COEFS_RVO = ABB ? { anthony:20, jeremy:60, remy:20, ludovic:100 } : { anthony:20, cathy:50, hubert:100, manon:100, kevin:50 };
 // Date d'entrée dans les objectifs (avant : hors objectifs). Kévin : à partir du 01/12/2026 (décision 06/11/2026).
-const DEBUT_OBJ = { kevin: new Date(2026, 11, 1) };
-const COLLABS_HORS_OBJ_UIDS = ['kevin', 'matthieu', 'jeremy', 'remy'];
+const DEBUT_OBJ = ABB ? {} : { kevin: new Date(2026, 11, 1) };
+const COLLABS_HORS_OBJ_UIDS = ABB ? [] : ['kevin', 'matthieu', 'jeremy', 'remy'];
 // Date de SORTIE de l'équipe Berck (incluse). Anthony : planning d'Abbeville à partir du lundi 30/11/2026 (décision 13/11/2026).
 // Ensuite, ses ventes éventuelles à Berck sont comptées hors objectifs (comme un renfort) et réduisent l'objectif équipe.
-const FIN_OBJ = { anthony: new Date(2026, 10, 30) };
+const FIN_OBJ = ABB ? {} : { anthony: new Date(2026, 10, 30) };
 function sortiIdx(uid, d){ return !!(FIN_OBJ[uid] && d && d >= FIN_OBJ[uid]); }
 function horsObjIdx(uid, d){ return (COLLABS_HORS_OBJ_UIDS.includes(uid) && !(DEBUT_OBJ[uid] && d && d >= DEBUT_OBJ[uid])) || sortiIdx(uid, d); }
 function dansObjIdx(uid, d){ return !!COEFS_RVO[uid] && !horsObjIdx(uid, d); }
 const INTERNET_SHARE = 0.15; // 15% de la marge réalisée par Libre Service/Internet
 // COLLABS_EQUIPE : salariés avec objectif de vente pondéré
-const COLLABS_EQUIPE = [
+const COLLABS_EQUIPE = ABB ? [
+  {uid:'anthony',nom:'Anthony',coef:20},
+  {uid:'jeremy', nom:'Jérémy', coef:60},
+  {uid:'remy',   nom:'Rémy',   coef:20},
+  {uid:'ludovic',nom:'Ludovic',coef:100},
+] : [
   {uid:'anthony',nom:'Anthony',coef:20},
   {uid:'cathy',  nom:'Cathy',  coef:50},
   {uid:'hubert', nom:'Hubert', coef:100},
@@ -1834,7 +1844,7 @@ const COLLABS_AUTRES = [
 ];
 // COLLABS_HORS_OBJ : pas d'objectif individuel, mais leur marge réduit l'objectif de l'équipe
 // (comme Allan et Libre Service). uid = celui de l'onglet Marge_par_vendeur.
-const COLLABS_HORS_OBJ = [
+const COLLABS_HORS_OBJ = ABB ? [] : [
   {uid:'kevin',    nom:'Kévin'},
   {uid:'matthieu', nom:'Matthieu'},
   {uid:'jeremy',   nom:'Jérémy (renfort Abbeville)'},
@@ -1986,7 +1996,7 @@ function rvoRender(){
     const partTotal = margeTotal > 0 ? (realMarge/margeTotal*100) : 0;
     const cl = pct>=100?'gn':pct>=75?'am':'rd';
     return `<div class="rvo-card">
-      <div class="rvo-card-name">${c.nom}<span class="rvo-card-coef">${c.coef}% vente</span></div>
+      <div class="rvo-card-name">${c.nom}<span class="rvo-card-coef">${c.coef}% vente</span>${PRIME_DES[c.uid] && to < PRIME_DES[c.uid] ? `<span class="rvo-card-coef" style="background:rgba(125,133,144,.15);color:var(--muted);border-color:var(--border)">prime dès le ${PRIME_DES[c.uid].toLocaleDateString('fr-FR')}</span>` : ''}</div>
       <div class="rvo-gauge-wrap">
         <div class="rvo-gauge-label"><span>Vs objectif</span><span style="font-weight:600;color:var(--text)">${fmt(pct,1)}%</span></div>
         <div class="rvo-gauge-track"><div class="rvo-gauge-fill ${cl}" style="width:${pct}%"></div></div>
@@ -2045,24 +2055,7 @@ function rvoRender(){
   }).join('');
   const separatorHors = `<div style="grid-column:1/-1;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:16px 0 0">🧩 Collaborateurs hors objectifs — ${fmtE(totalHors)} déduits de l'objectif équipe</div>`;
 
-  if (MAG !== 'berck') {
-    // Abbeville : pas encore d'objectifs individuels → une carte par vendeur (part de la marge)
-    const NOMS = { jeremy:'Jérémy', remy:'Rémy', ludovic:'Ludovic', anthony:'Anthony', allan:'Allan (direction)', libre_service:'Libre service / Internet' };
-    const uids = [...new Set(vend.map(r => r.uid))];
-    const cards = uids.map(uid => {
-      const rows = vend.filter(r => r.uid === uid);
-      const realMarge = rows.reduce((s,r) => s + (r.marge||0), 0);
-      const partTotal = margeTotal > 0 ? (realMarge/margeTotal*100) : 0;
-      return { realMarge, html: `<div class="rvo-card" style="border-left:3px solid var(--blue)">
-      <div class="rvo-card-name">${NOMS[uid] || uid}</div>
-      <div class="rvo-nums" style="margin-top:8px"><div><div class="rvo-real">${fmtE(realMarge)}</div>
-      <div style="font-size:10px;color:var(--muted);margin-top:2px">${rows.length} jour(s) · ${fmt(partTotal,1)}% de la marge totale</div></div>
-      <div style="text-align:right"><div style="font-size:11px;color:var(--muted)">Sans objectif individuel</div></div></div></div>` };
-    }).sort((a,b) => b.realMarge - a.realMarge).map(c => c.html).join('');
-    grid.innerHTML = cards || '<div class="rvo-no-data">Aucune vente vendeur sur la période.</div>';
-    return;
-  }
-  grid.innerHTML = cardsEquipe + separator + cardsAutres + separatorHors + cardsHors;
+  grid.innerHTML = cardsEquipe + separator + cardsAutres + (COLLABS_HORS_OBJ.length ? separatorHors + cardsHors : '');
 }
 </script>
 
