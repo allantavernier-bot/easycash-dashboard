@@ -160,7 +160,11 @@
 <div class="header">
   <div style="display:flex;align-items:center">
     <span class="logo-dot"></span>
-    <div><div class="header-title">EasyCash 206 — Berck-sur-Mer</div><div class="header-sub">Pilotage marge</div></div>
+    <div><div class="header-title" id="hdr-title">EasyCash 206 — Berck-sur-Mer</div><div class="header-sub">Pilotage marge</div></div>
+    <div id="mag-switch" style="display:flex;gap:4px;margin-left:18px">
+      <button data-mag="berck" onclick="choisirMagasin('berck')" style="padding:5px 12px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--muted);font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">Berck</button>
+      <button data-mag="abbeville" onclick="choisirMagasin('abbeville')" style="padding:5px 12px;border-radius:14px;border:1px solid var(--border);background:var(--bg3);color:var(--muted);font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif">Abbeville</button>
+    </div>
   </div>
   <div class="header-date" id="lastUpdate">Chargement...</div>
 </div>
@@ -168,7 +172,7 @@
 <div class="tabs">
   <div class="tab active" onclick="switchTab('daily')">📅 Vue journalière</div>
   <div class="tab" onclick="switchTab('annual')">📊 Vue annuelle</div>
-  <div class="tab" onclick="switchTab('categories')">🏷️ Catégories</div>
+  <div class="tab" id="tab-categories" onclick="switchTab('categories')">🏷️ Catégories</div>
   <div class="tab" onclick="switchTab('realise')">🎯 Réalisé vs Objectif</div>
 </div>
 
@@ -431,6 +435,41 @@
 // SHEET_ID supprimé — données servies via Web App (sécurisé)
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz_om6CHk3CvB4e8dyFqdj0O_rzcVrZvjk1c9Uub1ZAx34J6VsOI5H30IRgtV67iyq1Yw/exec';
 
+// ── Magasin affiché (v23/11/2026) : ?mag=abbeville dans l'adresse, sinon dernier choix, sinon Berck ──
+const MAGASINS_DASH = {
+  berck:     { titre: 'EasyCash 206 — Berck-sur-Mer', objAnnuel: 481000, depuis: 'Depuis le 1er avril', categories: true },
+  // Abbeville (07/12/2026) : objectifs du prévisionnel défini avec David (Business Plan 3 ans) — objectif annuel =
+  // marge cible de la 1re année d'activité (déc. 2026 → nov. 2027) ; objectifs du jour lus dans le Sheet comme Berck
+  abbeville: { titre: 'EasyCash — Abbeville',          objAnnuel: 431897, depuis: 'Depuis l\'ouverture', categories: false, objLabel: '1re année (déc. 26 → nov. 27)' }
+};
+const MAG = (() => {
+  let m = new URLSearchParams(location.search).get('mag');
+  if (!MAGASINS_DASH[m]) { try { m = localStorage.getItem('ec_mag'); } catch (e) {} }
+  return MAGASINS_DASH[m] ? m : 'berck';
+})();
+try { localStorage.setItem('ec_mag', MAG); } catch (e) {}
+const MAG_CFG = MAGASINS_DASH[MAG];
+function choisirMagasin(m) {
+  if (m === MAG) return;
+  try { localStorage.setItem('ec_mag', m); } catch (e) {}
+  const u = new URL(location.href); u.searchParams.set('mag', m); location.href = u.toString();
+}
+// Paramètre magasin ajouté à tous les appels du Web App
+function magParam() { return '&mag=' + MAG; }
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('hdr-title').textContent = MAG_CFG.titre;
+  document.title = 'Pilotage — ' + MAG_CFG.titre;
+  document.querySelectorAll('#mag-switch button').forEach(b => {
+    const on = b.dataset.mag === MAG;
+    b.style.background = on ? 'var(--blue)' : 'var(--bg3)'; b.style.color = on ? '#fff' : 'var(--muted)'; b.style.borderColor = on ? 'var(--blue)' : 'var(--border)';
+  });
+  if (!MAG_CFG.categories) { const t = document.getElementById('tab-categories'); if (t) t.style.display = 'none'; }
+  const cs = document.getElementById('kpi-cumul-sub'); if (cs) cs.textContent = MAG_CFG.depuis;
+  { const pl = document.querySelector('.progress-labels'); if (pl) pl.innerHTML = MAG_CFG.objAnnuel
+      ? '<span>0 €</span><span>' + MAG_CFG.objAnnuel.toLocaleString('fr-FR') + ' €' + (MAG_CFG.objLabel ? ' · ' + MAG_CFG.objLabel : '') + '</span>'
+      : '<span>Objectif annuel non défini</span>'; }
+});
+
 // Gestion du token d'accès
 function getToken() { return localStorage.getItem('ec_access_token'); }
 function setToken(t) { localStorage.setItem('ec_access_token', t); }
@@ -488,7 +527,7 @@ function showTokenModal(onSuccess) {
   input.onkeydown = e => { if(e.key === 'Enter') tryToken(); };
 }
 const CAT_TAB = 'categories_206';
-const OBJ_ANNUEL = 481000;
+const OBJ_ANNUEL = MAG_CFG.objAnnuel; // 0 = pas encore d'objectif annuel (Abbeville)
 let allRows = [];
 let catRows = [];
 let catFamilies = {}; // code -> libelle
@@ -541,7 +580,7 @@ async function loadData() {
   }
   try {
     // Données servies via Web App Apps Script (Sheet privé, accès sécurisé)
-    const res = await fetch(SCRIPT_URL + '?action=all&token=' + encodeURIComponent(token));
+    const res = await fetch(SCRIPT_URL + '?action=all&token=' + encodeURIComponent(token) + magParam());
     const raw = await res.json();
     if (!raw || raw.status === 'error') {
       if (raw.message === 'Accès non autorisé') {
@@ -550,6 +589,15 @@ async function loadData() {
         return;
       }
       throw new Error(raw.message || 'Erreur Web App');
+    }
+    // Magasin sans encore aucune donnée (ex. Abbeville avant l'ouverture) ou Web App pas encore à jour
+    if (MAG !== 'berck' && raw.magasin !== MAG) {
+      document.getElementById('loader').innerHTML = '<div style="color:var(--amber);font-size:13px;text-align:center">Le Web App ne connaît pas encore ce magasin.<br><small>Coller le script v50 dans Apps Script puis Déployer › Nouvelle version.</small></div>';
+      return;
+    }
+    if (!raw.main || raw.main.length < 2) {
+      document.getElementById('loader').innerHTML = '<div style="color:var(--muted);font-size:13px;text-align:center">Pas encore de données pour ce magasin.<br><small>Les chiffres apparaîtront après la première mise à jour du soir.</small></div>';
+      return;
     }
 
     // Convertir les tableaux bruts (valeurs) en format compatible avec le reste du code
@@ -731,7 +779,7 @@ function renderDay() {
     ? `<span class="${ecartCA>=0?'delta-pos':'delta-neg'}">${ecartCA>=0?'↑':'↓'} ${fmtE(Math.abs(ecartCA))} vs obj (${fmtE(caCible)})</span>`
     : '<span class="delta-neu">—</span>';
   document.getElementById('kpi-cumul').textContent = fmtE(cumulM);
-  document.getElementById('kpi-cumul-sub').textContent = cumulM!==null ? (cumulM>=0?'✓ En avance':'✗ En retard')+' sur objectif' : 'Depuis le 1er avril';
+  document.getElementById('kpi-cumul-sub').textContent = cumulM!==null ? (cumulM>=0?'✓ En avance':'✗ En retard')+' sur objectif' : MAG_CFG.depuis;
 
   drawDailyChart(idx);
 
@@ -792,7 +840,7 @@ function renderDay() {
 
   const ytdM = allRows.reduce((s,r)=>s+(parseNum(r['I'])||0),0);
   const ytdCA = allRows.reduce((s,r)=>s+(parseNum(r['G'])||0),0);
-  const pct = Math.min(100, ytdM/OBJ_ANNUEL*100);
+  const pct = OBJ_ANNUEL ? Math.min(100, ytdM/OBJ_ANNUEL*100) : 0;
   document.getElementById('progress-fill-mini').style.width = pct+'%';
   document.getElementById('codir-mini').innerHTML = `
     <div class="cumul-row"><span class="cumul-label">Marge YTD</span><span class="cumul-val val-green">${fmtE(ytdM)}</span></div>
@@ -999,7 +1047,7 @@ function renderAnnual() {
 
   // KPIs annuels
   document.getElementById('ann-marge').textContent = fmtE(ytdM);
-  document.getElementById('ann-marge-pct').innerHTML = `<span class="delta-neu">${fmt(ytdM/OBJ_ANNUEL*100,1)} % de l'objectif</span>`;
+  document.getElementById('ann-marge-pct').innerHTML = OBJ_ANNUEL ? `<span class="delta-neu">${fmt(ytdM/OBJ_ANNUEL*100,1)} % de l'objectif</span>` : '<span class="delta-neu">objectif annuel non défini</span>';
   document.getElementById('ann-ca').textContent = fmtE(ytdCA);
   document.getElementById('ann-ca-sub').textContent = doneWeeks.length + ' semaines réalisées';
   document.getElementById('ann-taux').textContent = txMargeAnn ? fmt(txMargeAnn,1)+' %' : '—';
@@ -1131,11 +1179,13 @@ function drawAnnualChart(weeks, ytdM) {
 
   // Ligne objectif annuel 481k
   const yObj = yp(OBJ_ANNUEL);
+  if (OBJ_ANNUEL) {
   ctx.strokeStyle='rgba(88,166,255,0.3)';ctx.lineWidth=1;ctx.setLineDash([4,3]);
   ctx.beginPath();ctx.moveTo(PAD.l,yObj);ctx.lineTo(W-PAD.r,yObj);ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle='rgba(88,166,255,0.5)';ctx.font='10px DM Sans';ctx.textAlign='right';
-  ctx.fillText('Obj 481k€',PAD.l-2,yObj-3);
+  ctx.fillText('Obj ' + Math.round(OBJ_ANNUEL/1000) + 'k€',PAD.l-2,yObj-3);
+  }
 
   // Grille horizontale
   [0,.25,.5,.75,1].forEach(p=>{
@@ -1309,7 +1359,7 @@ async function saveSaisie(dateFR) {
   if(status) status.textContent = 'Enregistrement...';
 
   try {
-    const body = { dateFR, token: getToken() };
+    const body = { dateFR, token: getToken(), mag: MAG };
     if (nbVentes) body.nbVentes = parseInt(nbVentes);
     if (nbAchats) body.nbHA = parseInt(nbAchats);
 
@@ -1528,7 +1578,7 @@ async function loadCategories() {
   wrap.querySelector('.main').insertAdjacentHTML('afterbegin',
     '<div id="catLoader" style="text-align:center;padding:40px;color:var(--muted);font-size:13px">Chargement des catégories...</div>');
   try {
-    const res = await fetch(SCRIPT_URL + '?action=categories&token=' + encodeURIComponent(getToken()));
+    const res = await fetch(SCRIPT_URL + '?action=categories&token=' + encodeURIComponent(getToken()) + magParam());
     const raw = await res.json();
     if (!raw || raw.status === 'error') throw new Error(raw.message || 'Erreur Web App categories');
     const rows = raw.categories || [];
@@ -1812,7 +1862,7 @@ window.rvoPeriod   = 'hier';
 
 async function loadVendeurData() {
   try {
-    const res = await fetch(SCRIPT_URL + '?action=vendeurs&token=' + encodeURIComponent(getToken()));
+    const res = await fetch(SCRIPT_URL + '?action=vendeurs&token=' + encodeURIComponent(getToken()) + magParam());
     const raw = await res.json();
     if (!raw || raw.status === 'error') throw new Error(raw.message || 'Erreur Web App vendeurs');
     const rows = raw.vendeurs || [];
@@ -1995,6 +2045,23 @@ function rvoRender(){
   }).join('');
   const separatorHors = `<div style="grid-column:1/-1;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:16px 0 0">🧩 Collaborateurs hors objectifs — ${fmtE(totalHors)} déduits de l'objectif équipe</div>`;
 
+  if (MAG !== 'berck') {
+    // Abbeville : pas encore d'objectifs individuels → une carte par vendeur (part de la marge)
+    const NOMS = { jeremy:'Jérémy', remy:'Rémy', ludovic:'Ludovic', anthony:'Anthony', allan:'Allan (direction)', libre_service:'Libre service / Internet' };
+    const uids = [...new Set(vend.map(r => r.uid))];
+    const cards = uids.map(uid => {
+      const rows = vend.filter(r => r.uid === uid);
+      const realMarge = rows.reduce((s,r) => s + (r.marge||0), 0);
+      const partTotal = margeTotal > 0 ? (realMarge/margeTotal*100) : 0;
+      return { realMarge, html: `<div class="rvo-card" style="border-left:3px solid var(--blue)">
+      <div class="rvo-card-name">${NOMS[uid] || uid}</div>
+      <div class="rvo-nums" style="margin-top:8px"><div><div class="rvo-real">${fmtE(realMarge)}</div>
+      <div style="font-size:10px;color:var(--muted);margin-top:2px">${rows.length} jour(s) · ${fmt(partTotal,1)}% de la marge totale</div></div>
+      <div style="text-align:right"><div style="font-size:11px;color:var(--muted)">Sans objectif individuel</div></div></div></div>` };
+    }).sort((a,b) => b.realMarge - a.realMarge).map(c => c.html).join('');
+    grid.innerHTML = cards || '<div class="rvo-no-data">Aucune vente vendeur sur la période.</div>';
+    return;
+  }
   grid.innerHTML = cardsEquipe + separator + cardsAutres + separatorHors + cardsHors;
 }
 </script>
