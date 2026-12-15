@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 30/11/2026 (3) · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 15/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -588,6 +588,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:11px;color:var(--t3);font-family:'IBM Plex Mono',monospace" id="wkn"></span>
+          <button class="tbtn" id="vue-tous-btn" onclick="window.toggleVueTous()" style="display:none;border-color:var(--bm)">🏬 Tous les magasins</button>
           <button class="tbtn plan-mgr" id="edit-toggle" onclick="window.toggleEdit()" style="border-color:var(--bl-b);color:var(--bl)">✎ Modifier</button>
         </div>
       </div>
@@ -1220,6 +1221,10 @@ function clesCoffreAt(dISO){ return (CLES_COFFRE_RELAIS.actif && dISO >= CLES_CO
 
 // ── MAGASIN DE LA SESSION (choisi à la connexion) ──
 const MAGASIN_LBL = { berck:'Easy Cash Berck', abbeville:'Easy Cash Abbeville' };
+// BU à part pour les congés d'Allan (15/12/2026) : pas un magasin (absent de MAGASINS), seulement dans Demandes
+const BU_VICTURIS = 'victuris', BU_VICTURIS_LBL = 'Victuris Occasion';
+const BU_VICTURIS_IDS = ['allan'];
+const buDe = uid => BU_VICTURIS_IDS.includes(uid) ? BU_VICTURIS_LBL : (MAGASIN_LBL[userMagasin(uid, isoAuj())] || '').replace('Easy Cash ', ''); // magasin de rattachement actuel
 let curMag = 'berck';
 // Affectation datée de magasin (décision Allan 13/11/2026) : à partir de « date » (lundi, incluse) le collaborateur
 // appartient au planning de « mag ». Avant : son magasin de fiche. La fiche Firestore n'est PAS modifiée
@@ -1988,7 +1993,7 @@ function tryLogin(){
   }
 }
 function logout(){
-  cur=null;window._cur=null;pinbuf='';editMode=false;
+  cur=null;window._cur=null;pinbuf='';editMode=false;vueTous=false;
   // Réinitialiser le bandeau de signature
   const banner=document.getElementById('sig-banner');
   if(banner){banner.classList.remove('show');banner.classList.remove('sig-banner-urgent');}
@@ -2189,6 +2194,23 @@ function pourChaqueMagasin(fn){
   curMag = magAvant; scopeISO = scopeAvant; applyMagasinScope();
 }
 let _rhRendu = false;
+// Vue « tous les magasins » pour Allan (01/12/2026) : lecture seule, un tableau par magasin ; on revient à la vue normale pour modifier.
+let vueTous = false;
+const peutVueTous = uid => uid === 'allan';
+window.toggleVueTous = function(){
+  if (!peutVueTous(cur)) return;
+  vueTous = !vueTous;
+  if (vueTous && editMode) toggleEdit();
+  majBoutonVueTous();
+  if (!vueTous){ const z=document.getElementById('rh-plannings'), ps=document.getElementById('plan-std'); if(z) z.style.display='none'; if(ps) ps.style.display=''; }
+  renderPlanning();
+};
+function majBoutonVueTous(){
+  const b = document.getElementById('vue-tous-btn'); if (!b) return;
+  b.style.display = peutVueTous(cur) ? 'inline-block' : 'none';
+  b.textContent = vueTous ? '↩ Vue ' + ((MAGASIN_LBL[curMag]||curMag).replace('Easy Cash ','')) : '🏬 Tous les magasins';
+  b.style.background = vueTous ? 'var(--tx)' : ''; b.style.color = vueTous ? '#fff' : '';
+}
 function renderPlanningRH(){
   const zone = document.getElementById('rh-plannings'), std = document.getElementById('plan-std');
   if (!zone) return;
@@ -2220,7 +2242,7 @@ function droitsRH(){
 }
 
 function renderPlanning(){
-  if (estRH(cur) && !_rhRendu) return renderPlanningRH();
+  if ((estRH(cur) || (vueTous && peutVueTous(cur))) && !_rhRendu) return renderPlanningRH();
   scopeSemaine(woff); // équipe du magasin pour la semaine affichée (affectations datées)
   const mon=monday(woff);
   const dates=DAYS.map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d;});
@@ -2678,11 +2700,15 @@ function dispoAu(uid, cpt, dISO){
 }
 function nomComplet(uid){ const c=(STATE.collabs||[]).find(x=>x.id===uid); return USERS[uid]?.name || c?.nom || uid; }
 function salariesDecompte(){
-  const ids = typeof collabsDuMagasin==='function' ? collabsDuMagasin() : [...SIDS];
+  // 15/12/2026 : Allan est dans la BU « Victuris Occasion », plus dans le tableau de Berck
+  if (curMag === BU_VICTURIS) return BU_VICTURIS_IDS.slice();
+  // 15/12/2026 : congés = magasin de RATTACHEMENT du salarié (aujourd'hui), pas la visibilité planning
+  // (Cathy → Berck, Anthony → Abbeville ; les renforts / cases « Visible dans » ne valent que pour le planning)
+  if (typeof syncCollabsFromState === 'function') syncCollabsFromState();
   const S=getSoldes();
-  // Allan figure dans le tableau de Berck ; on ajoute toute personne ayant un solde saisi dans ce magasin
-  const out = (curMag==='berck' ? ['allan'] : []).concat(ids.filter(u=>u!=='allan'));
-  Object.keys(S.vals).forEach(u=>{ if(!out.includes(u) && (u==='allan'?curMag==='berck':userMagasin(u, isoAuj())===curMag)) out.push(u); });
+  const out = Object.keys(USERS).filter(u => !BU_VICTURIS_IDS.includes(u) && !estRH(u) && USERS[u].active !== false
+    && BASE_SCHEDULE[u] && userMagasin(u, isoAuj()) === curMag);
+  Object.keys(S.vals).forEach(u=>{ if(!out.includes(u) && !BU_VICTURIS_IDS.includes(u) && userMagasin(u, isoAuj())===curMag) out.push(u); });
   return out;
 }
 function celluleReste(d){
@@ -2743,12 +2769,18 @@ window.toggleSoldeDetail=function(uid){ soldesOuverts.has(uid)?soldesOuverts.del
 window.toggleSoldesTous=function(){ const ids=salariesDecompte(); if(ids.every(u=>soldesOuverts.has(u))) soldesOuverts.clear(); else ids.forEach(u=>soldesOuverts.add(u)); renderSoldesAdmin(); };
 
 let _rhSoldes=false;
+const sansBoutonsSoldes = h => h.replace(/<button onclick="window\.openSoldesModal\(\)"[^>]*>[^<]*<\/button>/g,'').replace(/<button onclick="window\.toggleSoldesTous\(\)"[^>]*>[^<]*<\/button>/g,'');
+const titreBU = t => `<div style="font-weight:600;margin:4px 0 6px">${t}</div>`;
 function renderSoldesAdmin(){
   const el=document.getElementById('soldes-card'); if(!el) return;
-  if(estRH(cur) && !_rhSoldes){
-    let h=''; _rhSoldes=true;
-    try { pourChaqueMagasin(mag=>{ renderSoldesAdmin(); h+=`<div style="font-weight:600;margin:4px 0 6px">${MAGASIN_LBL[mag]||mag}</div>`+el.innerHTML.replace(/<button onclick="window\.openSoldesModal\(\)"[^>]*>[^<]*<\/button>/g,'').replace(/<button onclick="window\.toggleSoldesTous\(\)"[^>]*>[^<]*<\/button>/g,'')+'<div style="height:14px"></div>'; }); }
-    finally { _rhSoldes=false; }
+  if(!_rhSoldes){
+    let h=''; _rhSoldes=true; const magAvant=curMag;
+    try {
+      if (estRH(cur)) pourChaqueMagasin(mag=>{ renderSoldesAdmin(); h+=titreBU(MAGASIN_LBL[mag]||mag)+sansBoutonsSoldes(el.innerHTML)+'<div style="height:14px"></div>'; });
+      else { renderSoldesAdmin(); h+=titreBU(MAGASIN_LBL[curMag]||curMag)+el.innerHTML+'<div style="height:14px"></div>'; }
+      // BU Victuris Occasion (Allan) : tableau à part
+      curMag = BU_VICTURIS; renderSoldesAdmin(); h+=titreBU('🏢 '+BU_VICTURIS_LBL)+sansBoutonsSoldes(el.innerHTML);
+    } finally { curMag=magAvant; _rhSoldes=false; }
     el.innerHTML=h; return;
   }
   const S=getSoldes(); const ids=salariesDecompte();
@@ -2828,7 +2860,7 @@ function majApercuDemande(){
 
 window.openSoldesModal=function(){
   if(estRH(cur)) return;
-  const S=getSoldes(); const ids=salariesDecompte();
+  const S=getSoldes(); const ids=salariesDecompte().concat(BU_VICTURIS_IDS); // + BU Victuris Occasion (Allan)
   const inp='style="width:70px;padding:5px 6px;border:1px solid #ddd;border-radius:5px;font-size:12px;text-align:right"';
   const lignes=ids.map(u=>{const v=S.vals[u]||{};return `<tr><td style="padding:3px 6px;font-size:12px">${nomComplet(u)}</td>
     <td><input type="number" step="0.5" data-u="${u}" data-k="cp" value="${v.cp??''}" ${inp}></td>
@@ -2901,7 +2933,7 @@ function renderAdminAbs(){
   const hist=STATE.absences.filter(a=>a.status!=='pending');
   let pH=pend.length===0?'<span style="font-size:11px;color:var(--t3)">Aucune demande.</span>':'';
   pend.forEach(a=>{
-    pH+=`<div class="pitem"><div><div class="pname">${USERS[a.uid].name}</div><div class="pdet">${ALBL[a.type]||a.type} · ${a.start} → ${a.end}${a.comment?' · '+a.comment:''}${(()=>{const c=a.type==='conges'?'cp':a.type==='rtt'?'rtt':null;if(!c)return '';const n=joursDecomptes(a.start,a.end,getSoldes().arrete);const d=decompte(a.uid,c);if(d.solde===null)return ` · <b>${fmtJ(n)} j</b>`;const dp=dispoAu(a.uid,c,a.start);return ` · <b>${fmtJ(n)} j</b> · dispo ${c==='cp'?(a.start<=(getSoldes().echeanceCP||'9999')?'N-1':'CP en cours'):'RTT'} : ${fmtJ(dp)} j · reste après : <b style="color:${dp-n<0?'var(--rd)':'var(--gn)'}">${fmtJ(dp-n)} j</b>`;})()}</div></div>${lecture?'':`<div class="pbtns"><button class="okbtn" onclick="window.decide(${a.id},'approved')">✓ Approuver</button><button class="nobtn" onclick="window.decide(${a.id},'refused')">✗ Refuser</button></div>`}</div>`;
+    pH+=`<div class="pitem"><div><div class="pname">${USERS[a.uid].name} <span style="font-weight:400;color:var(--t3);font-size:11px">· ${buDe(a.uid,a.start)}</span></div><div class="pdet">${ALBL[a.type]||a.type} · ${a.start} → ${a.end}${a.comment?' · '+a.comment:''}${(()=>{const c=a.type==='conges'?'cp':a.type==='rtt'?'rtt':null;if(!c)return '';const n=joursDecomptes(a.start,a.end,getSoldes().arrete);const d=decompte(a.uid,c);if(d.solde===null)return ` · <b>${fmtJ(n)} j</b>`;const dp=dispoAu(a.uid,c,a.start);return ` · <b>${fmtJ(n)} j</b> · dispo ${c==='cp'?(a.start<=(getSoldes().echeanceCP||'9999')?'N-1':'CP en cours'):'RTT'} : ${fmtJ(dp)} j · reste après : <b style="color:${dp-n<0?'var(--rd)':'var(--gn)'}">${fmtJ(dp-n)} j</b>`;})()}</div></div>${lecture?'':`<div class="pbtns"><button class="okbtn" onclick="window.decide(${a.id},'approved')">✓ Approuver</button><button class="nobtn" onclick="window.decide(${a.id},'refused')">✗ Refuser</button></div>`}</div>`;
   });
   document.getElementById('pendlist').innerHTML=pH;
   let hH=hist.length===0?'<span style="font-size:11px;color:var(--t3)">Aucun historique.</span>':'';
@@ -2909,7 +2941,7 @@ function renderAdminAbs(){
     const sc={approved:'p-ok',refused:'p-no'}[a.status];
     const sl={approved:'Approuvée',refused:'Refusée'}[a.status];
     const editBtn=(!lecture&&(a.status==='approved'||a.status==='refused'))?`<button onclick="window.editAbs(${a.id})" style="font-size:10px;padding:2px 8px;border:1px solid var(--brd);background:var(--s2);border-radius:4px;cursor:pointer;margin-left:6px">✏️ Corriger</button>`:''
-    hH+=`<div class="aitem" style="margin-bottom:5px"><div><div class="adate">${USERS[a.uid].short}${lecture?' ('+(MAGASIN_LBL[userMagasin(a.uid,a.start)]||'').replace('Easy Cash ','')+')':''} · ${ALBL[a.type]||a.type}</div><div class="areason">${a.start} → ${a.end}</div></div><div style="display:flex;align-items:center"><span class="pill ${sc}">${sl}</span>${editBtn}</div></div>`;
+    hH+=`<div class="aitem" style="margin-bottom:5px"><div><div class="adate">${USERS[a.uid].short} (${buDe(a.uid,a.start)}) · ${ALBL[a.type]||a.type}</div><div class="areason">${a.start} → ${a.end}</div></div><div style="display:flex;align-items:center"><span class="pill ${sc}">${sl}</span>${editBtn}</div></div>`;
   });
   document.getElementById('histlist').innerHTML=hH;
   renderSoldesAdmin();
@@ -3059,6 +3091,7 @@ function renderFeriesTable(){
 // ═══════════════════════════════════════════════════════
 function toggleEdit(){
   if(!peutGererPlanning(cur))return;
+  if(!editMode && vueTous){ vueTous=false; majBoutonVueTous(); const z=document.getElementById('rh-plannings'), ps=document.getElementById('plan-std'); if(z) z.style.display='none'; if(ps) ps.style.display=''; }
   editMode=!editMode;
   document.getElementById('edit-bar').style.display=editMode?'block':'none';
   const btn=document.getElementById('edit-toggle');
@@ -3658,7 +3691,8 @@ function majVisibiliteDroits(uid) {
   document.querySelectorAll('.tabs > .tab').forEach(t => { if (!t.classList.contains('adm')) t.style.display = ''; });
   const rz = document.getElementById('rh-plannings'), ps = document.getElementById('plan-std');
   if (estRH(uid)) { const td = document.getElementById('tab-demandes'); if (td) td.style.display = 'block'; droitsRH(); }
-  else { if (rz) rz.style.display = 'none'; if (ps) ps.style.display = ''; }
+  else if (!(vueTous && peutVueTous(uid))) { if (rz) rz.style.display = 'none'; if (ps) ps.style.display = ''; }
+  majBoutonVueTous();
 }
 function isAdmin(uid) {
   if (!uid) return false;
