@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 15/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 18/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -1344,6 +1344,7 @@ let STATE = {
   collabs_supprimes: ['julie'],
   gels: {}, // { 'AAAA-MM': { uid: nombre de gels vendus/posés } } — saisi par la direction (admins)
   gelsMaj: {}, // { 'AAAA-MM': { uid: { at: ISO, by: uid } } } — date de dernière mise à jour
+  qsp: {}, // { 'AAAA-Tn': { ind, reseau, familles, rangQSP, rangCorrige, commentaire, … } } — Bloc 2 (18/12/2026)
   soldes: {arrete:'2026-09-13', echeanceCP:'2027-05-31', echeanceRTT:'2026-12-31', mode:'ouvrables', modeV:2,
     vals:{cathy:{cp:12}, hubert:{cp:8}, allan:{cp:12,rtt:10}, anthony:{cp:7}, manon:{cp:9}}},
   absences: [
@@ -1383,6 +1384,7 @@ async function loadState(){
       if(saved.soldes) STATE.soldes = saved.soldes;
       if(saved.gels) STATE.gels = saved.gels;
       if(saved.gelsMaj) STATE.gelsMaj = saved.gelsMaj;
+      if(saved.qsp) STATE.qsp = saved.qsp;
       if(Array.isArray(saved.collabs_supprimes)) STATE.collabs_supprimes = [...new Set([...saved.collabs_supprimes, 'julie'])];
       if(saved.slotOverrides) STATE.slotOverrides = saved.slotOverrides;
       if(saved.signatures) STATE.signatures = saved.signatures;
@@ -1424,6 +1426,7 @@ async function saveState(){
       soldes: STATE.soldes,
       gels: STATE.gels || {},
       gelsMaj: STATE.gelsMaj || {},
+      qsp: STATE.qsp || {},
       collabs_supprimes: STATE.collabs_supprimes || [],
       slotOverrides: STATE.slotOverrides,
       signatures: STATE.signatures,
@@ -1531,6 +1534,7 @@ function startPolling(){
       if(saved.soldes) STATE.soldes = saved.soldes;
       if(saved.gels) STATE.gels = saved.gels;
       if(saved.gelsMaj) STATE.gelsMaj = saved.gelsMaj;
+      if(saved.qsp) STATE.qsp = saved.qsp;
       if(Array.isArray(saved.collabs_supprimes)) STATE.collabs_supprimes = [...new Set([...saved.collabs_supprimes, 'julie'])];
       if(saved.slotOverrides) STATE.slotOverrides = saved.slotOverrides;
       if(saved.signatures) STATE.signatures = saved.signatures;
@@ -5628,7 +5632,10 @@ function renderPrimes(){
     </div>`;
   }).join('');
 
-  wrap.innerHTML = nav + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px">${cartes}</div>
+  // Bloc 2 (QSP, trimestriel) : trimestre du mois affiché
+  const tkQ = trimestreDe(primeMois);
+  const idsQ = Object.entries(membresTrimestre(tkQ)).filter(([u]) => voirTout || u === cur);
+  wrap.innerHTML = nav + htmlBloc2(tkQ, voirTout, idsQ) + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px">${cartes}</div>
     <div style="font-size:10px;color:var(--t3);margin-top:8px">Estimation indicative selon la note de service 2026/00002 ; le montant définitif est calculé en fin de mois sur les chiffres validés.${voirTout ? ' · Vue direction : chaque collaborateur ne voit que sa propre case. « 📄 Exporter PDF » : synthèse du mois pour la paie.' : ''}</div>`;
 }
 // ── Export PDF : synthèse des primes du mois sélectionné (direction) ──
@@ -5800,6 +5807,229 @@ window.exporterPrimesPDF = async function(){
   for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(T(`Easy Cash Berck · Primes ${libMois} · page ${i}/${n}`), W - M, H - 8, { align: 'right' }); }
   doc.save(`Primes_EasyCash_Berck_${primeMois}${enCours ? '_a-date' : ''}.pdf`);
 };
+// ═══════════════════════════════════════════════════════
+//  PRIMES — BLOC 2 : QSP (trimestriel) — note de service 2026/00002 (18/12/2026)
+//  Prime Bloc 2 = 239,01 € × (contrat / 35 h) × part QSP (rang réseau en fin de trimestre)
+//                 × enveloppe du palier économique du trimestre (même palier que le Bloc 1, sur le trimestre)
+//  Données : exports de l'outil QSP de l'enseigne importés par la direction (STATE.qsp[trimestre]) :
+//   • les 9 indicateurs (un fichier par indicateur, ou le .zip qui les contient) : valeur et rang de Berck,
+//     valeurs du réseau (pour reclasser une valeur corrigée) et total des rangs de chaque magasin ;
+//   • l'export « QSP » (familles qualité / service / performance et rang QSP officiel).
+//  Toute valeur reste corrigeable à la main (ex. note Google, démarque qui ne remontent pas) :
+//  le rang QSP est alors ESTIMÉ (somme des rangs des 9 indicateurs, comparée aux autres magasins).
+// ═══════════════════════════════════════════════════════
+const PRIME_QSP_TRIM = 239.01;
+const QSP_PALIERS = [
+  { max: 10,  niveau: 6, frac: 1.10, lib: 'Top 10 (rangs 1 à 10)' },
+  { max: 40,  niveau: 5, frac: 1.00, lib: 'rangs 11 à 40' },
+  { max: 70,  niveau: 4, frac: 0.75, lib: 'rangs 41 à 70' },
+  { max: 100, niveau: 3, frac: 0.50, lib: 'rangs 71 à 100' },
+  { max: 120, niveau: 2, frac: 0.30, lib: 'rangs 101 à 120' },
+  { max: 140, niveau: 1, frac: 0.10, lib: 'rangs 121 à 140' },
+  { max: Infinity, niveau: 0, frac: 0, lib: 'rang 141 et au-delà' },
+];
+const QSP_FAMILLES = [ { k: 'qualite', lib: 'Qualité' }, { k: 'service', lib: 'Service' }, { k: 'performance', lib: 'Performance' } ];
+function palierQSP(rang){ return rang ? QSP_PALIERS.find(p => rang <= p.max) : null; }
+function trimestreDe(monthKey){ const y = +monthKey.slice(0, 4), m = +monthKey.slice(5, 7); return y + '-T' + Math.ceil(m / 3); }
+function moisDuTrimestre(tk){ const y = tk.slice(0, 4), t = +tk.slice(6); return [1, 2, 3].map(i => y + '-' + String((t - 1) * 3 + i).padStart(2, '0')); }
+function libTrimestre(tk){ const ms = moisDuTrimestre(tk).map(m => new Date(m + '-01T12:00:00').toLocaleDateString('fr-FR', { month: 'short' })); return 'T' + tk.slice(6) + ' ' + tk.slice(0, 4) + ' (' + ms[0] + ' → ' + ms[2] + ')'; }
+function qspDe(tk){ return ((STATE.qsp || {})[tk]) || null; }
+const qspNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const qspValide = v => typeof v === 'number' && isFinite(v) && v !== 0;   // 0 / vide / #NUM! = donnée non remontée
+// Rang d'une valeur parmi les valeurs valides du réseau (ex aequo : placé après, par prudence)
+function rangDansReseau(v, valeurs, sens){
+  if (!qspValide(v)) return null;
+  const mieux = valeurs.filter(x => sens === 'haut' ? x >= v : x <= v).length;
+  return mieux + 1;
+}
+// Rang QSP estimé : total des rangs des indicateurs de Berck (corrigés) comparé au total des autres magasins
+function rangQSPEstime(q){
+  if (!q || !q.ind || !q.reseau) return null;
+  let total = 0, corr = false;
+  Object.values(q.ind).forEach(i => { const rc = i.valCorr != null ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null; if (rc) corr = true; total += rc || i.rang || 0; });
+  const autres = Object.entries(q.reseau).filter(([m]) => !qspNorm(m).includes('berck')).map(([, t]) => t);
+  return { total, rang: 1 + autres.filter(t => t < total).length, corrige: corr, sur: autres.length + 1 };
+}
+// Rang retenu pour la prime : correction manuelle de la direction, sinon rang QSP officiel de l'export
+function rangQSPRetenu(q){ return q ? (q.rangCorrige || q.rangQSP || null) : null; }
+// Niveau économique du trimestre : marge réalisée / objectif sur les jours écoulés des 3 mois → palier du Bloc 1
+function perfMagasinTrimestre(tk){
+  let obj = 0, real = 0, jours = 0;
+  moisDuTrimestre(tk).forEach(m => { const p = perfMagasinMois(m); obj += p.obj; real += p.real; jours += p.jours; });
+  return { obj, real, jours, pct: obj > 0 ? real / obj * 100 : 0 };
+}
+// Membres du trimestre (présents au moins un jour à Berck dans le mois) et nombre de mois de présence
+function membresTrimestre(tk){
+  const parUid = {};
+  moisDuTrimestre(tk).forEach(m => { if (Object.keys(margeData).some(d => d.startsWith(m))) membresMois(m).forEach(u => { if (u !== 'allan') parUid[u] = (parUid[u] || 0) + 1; }); });
+  return parUid;
+}
+function calculBloc2(uid, tk, moisPresence){
+  const q = qspDe(tk), rang = rangQSPRetenu(q), pq = palierQSP(rang);
+  const mois = moisDuTrimestre(tk);
+  const h = contratH(uid, mois[2] + '-28');
+  const base = PRIME_QSP_TRIM * Math.min(h, 35) / 35;
+  const presence = Math.min(3, moisPresence || 3) / 3;   // arrivée / départ en cours de trimestre : au prorata des mois
+  const eco = perfMagasinTrimestre(tk), pal = palierPrime(eco.pct);
+  const montant = pq ? base * presence * pq.frac * pal.env : 0;
+  return { h, base, presence, rang, pq, eco, pal, montant };
+}
+function fmtIndQSP(i, v){
+  if (!qspValide(v)) return '<span style="color:var(--rd)">non remonté</span>';
+  const l = qspNorm(i.lib);
+  if (l.startsWith('taux')) return (Math.round(v * 1000) / 10).toLocaleString('fr-FR') + ' %';
+  if (l.includes('ca ')) return eur(v);
+  if (l.includes('note')) return v.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+  return Math.round(v).toLocaleString('fr-FR');
+}
+
+function htmlBloc2(tk, voirTout, ids){
+  const q = qspDe(tk) || {};
+  const rang = rangQSPRetenu(q), pq = palierQSP(rang);
+  const est = rangQSPEstime(q);
+  const eco = perfMagasinTrimestre(tk), pal = palierPrime(eco.pct);
+  const enCours = iso(new Date()).slice(0, 7) <= moisDuTrimestre(tk)[2];
+  const inp = (champ, val, w, step) => `<input type="number" min="0" step="${step || 1}" value="${val ?? ''}" placeholder="—" onchange="window.qspSaisir('${tk}','${champ}',this.value)" onkeydown="if(event.key==='Enter')this.blur()" style="width:${w || 64}px;padding:3px 6px;border:1px solid var(--bm);border-radius:5px;font-size:12px;text-align:right">`;
+  const th = t => `<th style="text-align:right;padding:4px 6px;font-weight:500">${t}</th>`;
+  // Les 9 indicateurs
+  let blocInd = '';
+  const inds = Object.entries(q.ind || {});
+  if (inds.length) {
+    blocInd = `<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--t2);font-size:11px"><th style="text-align:left;padding:4px 6px;font-weight:500">Indicateur</th>${th('Berck')}${th('Rang')}${voirTout ? th('Correction') : ''}${th('Rang corrigé')}</tr></thead><tbody>`
+      + inds.map(([k, i]) => {
+        const rc = i.valCorr != null ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null;
+        const pas = qspNorm(i.lib).startsWith('taux') ? 0.001 : (qspNorm(i.lib).includes('note') ? 0.01 : 1);
+        return `<tr style="border-top:1px solid var(--b)"><td style="padding:4px 6px">${i.lib}<span style="color:var(--t3);font-size:10px"> ${i.sens === 'haut' ? '↑' : '↓'}</span></td>
+          <td style="padding:4px 6px;text-align:right">${fmtIndQSP(i, i.val)}</td><td style="padding:4px 6px;text-align:right">${i.rang || '—'}<span style="color:var(--t3);font-size:10px">/${i.nb || '?'}</span></td>
+          ${voirTout ? `<td style="padding:4px 6px;text-align:right">${inp('ind.' + k + '.valCorr', i.valCorr, 72, pas)}</td>` : ''}
+          <td style="padding:4px 6px;text-align:right;${rc ? 'font-weight:700;color:var(--bl)' : 'color:var(--t3)'}">${rc ? rc + (i.valCorr != null ? ` <span style="font-size:10px;font-weight:400">(${fmtIndQSP(i, i.valCorr)})</span>` : '') : '—'}</td></tr>`; }).join('')
+      + `<tr style="border-top:2px solid var(--bm);font-weight:600"><td style="padding:4px 6px">Total des rangs</td><td></td><td style="padding:4px 6px;text-align:right">${inds.reduce((s, [, i]) => s + (i.rang || 0), 0)}</td>${voirTout ? '<td></td>' : ''}<td style="padding:4px 6px;text-align:right;color:var(--bl)">${est && est.corrige ? est.total : '—'}</td></tr></tbody></table>
+      <div style="font-size:10px;color:var(--t3);margin-top:3px">↑ plus c'est haut, mieux c'est · ↓ plus c'est bas, mieux c'est · « non remonté » = 0 dans l'outil de l'enseigne : Berck est alors classé parmi les derniers. Saisir la vraie valeur dans « Correction » (taux en décimal : 1,2 % = 0,012).</div>`;
+  } else blocInd = `<div style="font-size:12px;color:var(--t3);padding:6px 0">Importer les 9 exports d'indicateurs (fichiers .xlsx ou le .zip reçu) pour voir le détail.</div>`;
+  // Familles et rang officiel (export « QSP »)
+  const famTxt = QSP_FAMILLES.map(f => { const v = (q.familles || {})[f.k] || {}; return v.rang ? `${f.lib} ${v.rang}e` : null; }).filter(Boolean).join(' · ');
+  const imp = q.importAt ? `Import du ${new Date(q.importAt).toLocaleDateString('fr-FR')}${q.by ? ' par ' + nomCourt(q.by) : ''}${q.periode ? ' · données ' + q.periode : ''}` : 'Aucun export importé pour ce trimestre';
+  let tableau = '';
+  if (ids.length) {
+    const lignes = ids.map(([uid, nbM]) => { const B = calculBloc2(uid, tk, nbM);
+      return `<tr style="border-top:1px solid var(--b)"><td style="padding:4px 8px">${nomCourt(uid)}</td><td style="padding:4px 8px;text-align:right">${B.h} h</td>
+        <td style="padding:4px 8px;text-align:right">${eur(B.base)}</td><td style="padding:4px 8px;text-align:right">${nbM < 3 ? nbM + '/3 mois' : '3/3'}</td>
+        <td style="padding:4px 8px;text-align:right">${B.pq ? Math.round(B.pq.frac * 100) + ' %' : '—'}</td><td style="padding:4px 8px;text-align:right">${Math.round(B.pal.env * 100)} %</td>
+        <td style="padding:4px 8px;text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:700;color:var(--gn)">${B.pq ? eur(B.montant) : '—'}</td></tr>`; }).join('');
+    const total = ids.reduce((s, [u, n]) => s + calculBloc2(u, tk, n).montant, 0);
+    tableau = `<div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead><tr style="color:var(--t2);font-size:11px"><th style="text-align:left;padding:4px 8px;font-weight:500">Collaborateur</th>${th('Contrat')}${th('Base trimestre')}${th('Présence')}${th('Part QSP')}${th('Palier éco.')}${th('Bloc 2')}</tr></thead>
+      <tbody>${lignes}</tbody>${voirTout && ids.length > 1 ? `<tfoot><tr style="border-top:2px solid var(--bm);font-weight:700"><td colspan="6" style="padding:4px 8px">Total équipe</td><td style="padding:4px 8px;text-align:right;font-family:'IBM Plex Mono',monospace">${eur(total)}</td></tr></tfoot>` : ''}</table></div>`;
+  }
+  return `<div style="background:var(--sf);border:1px solid var(--b);border-radius:var(--rl);padding:14px 16px;margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+      <div style="font-size:14px;font-weight:600">🏅 Bloc 2 — QSP · ${libTrimestre(tk)}${enCours ? ' <span style="font-size:11px;color:var(--am);font-weight:400">· trimestre en cours : estimation</span>' : ''}</div>
+      ${voirTout ? `<label style="border:1px solid var(--bm);background:var(--s2);border-radius:6px;padding:4px 12px;cursor:pointer;font-size:12px;font-weight:600" title="Les 9 fichiers d'indicateurs (ou le .zip) et/ou l'export QSP (familles)">📥 Importer les exports QSP<input type="file" multiple accept=".xlsx,.xls,.zip" style="display:none" onchange="window.qspImporter('${tk}', this.files); this.value=''"></label>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(300px,3fr) minmax(240px,2fr);gap:14px">
+      <div>${blocInd}</div>
+      <div style="font-size:12px;line-height:1.8">
+        <div>Rang QSP officiel (outil enseigne) : <b>${q.rangQSP || '—'}</b>${q.nbMagasins ? ` / ${q.nbMagasins}` : ''}${famTxt ? `<br><span style="font-size:11px;color:var(--t2)">${famTxt}</span>` : ''}</div>
+        ${est ? `<div>Rang estimé ${est.corrige ? 'avec les corrections' : '(somme des 9 rangs)'} : <b style="color:var(--bl)">${est.rang}</b> / ${est.sur}${voirTout && est.corrige ? ` <button onclick="window.qspSaisir('${tk}','rangCorrige',${est.rang})" style="font-size:11px;padding:1px 8px;border:1px solid var(--bl-b);background:var(--bl-l);color:var(--bl);border-radius:5px;cursor:pointer">retenir</button>` : ''}</div>` : ''}
+        <div>Rang retenu pour la prime : <b>${rang || '—'}</b>${voirTout ? ` <span style="color:var(--t3)">· saisir :</span> ${inp('rangCorrige', q.rangCorrige, 56)}` : ''}${q.rangCorrige ? ' <span style="color:var(--am)">(saisi par la direction)</span>' : ''}</div>
+        <div>→ ${pq ? `palier QSP ${pq.niveau} (${pq.lib}) : part <b>${Math.round(pq.frac * 100)} %</b>` : '<span style="color:var(--t3)">rang à importer ou saisir</span>'}</div>
+        <div>Niveau économique du trimestre${enCours ? ' à date' : ''} : ${eur(eco.real)} / ${eur(eco.obj)} = <b>${pc1(eco.pct)}</b> → palier ${pal.niveau} → <b>${Math.round(pal.env * 100)} %</b></div>
+        ${voirTout ? `<textarea placeholder="Commentaire (ex. note Google 4,9 et démarque corrigées d'après Sandrine)" onchange="window.qspSaisir('${tk}','commentaire',this.value)" style="width:100%;min-height:38px;font-size:11px;padding:4px 6px;border:1px solid var(--bm);border-radius:5px;font-family:'IBM Plex Sans',sans-serif">${(q.commentaire || '').replace(/</g, '&lt;')}</textarea>` : (q.commentaire ? `<div style="font-size:11px;color:var(--t2)">💬 ${String(q.commentaire).replace(/</g, '&lt;')}</div>` : '')}
+        <div style="font-size:10px;color:var(--t3)">${imp}</div>
+      </div>
+    </div>
+    ${tableau}
+    <div style="font-size:10px;color:var(--t3);margin-top:6px">Bloc 2 = 239,01 € par trimestre pour 35 h × présence × part QSP (rang en fin de trimestre) × palier économique du trimestre. Versé sur le salaire à l'issue du trimestre. Le rang estimé est une simulation (l'outil de l'enseigne reste la référence).</div>
+  </div>`;
+}
+// Saisie / correction manuelle (direction) : champ simple ou chemin « ind.<clé>.valCorr »
+window.qspSaisir = async function(tk, champ, val){
+  if (!isAdmin(cur)) return;
+  if (!STATE.qsp) STATE.qsp = {};
+  const q = STATE.qsp[tk] = STATE.qsp[tk] || {};
+  let v;
+  if (champ === 'commentaire') v = String(val || '').trim();
+  else if (val === '' || val === null || val === undefined) v = null;
+  else v = champ.endsWith('valCorr') ? (parseFloat(String(val).replace(',', '.')) || null) : (Math.max(0, parseInt(val, 10) || 0) || null);
+  const p = champ.split('.');
+  let o = q; for (let i = 0; i < p.length - 1; i++) { o[p[i]] = o[p[i]] || {}; o = o[p[i]]; }
+  o[p[p.length - 1]] = v;
+  q.corrigeAt = new Date().toISOString(); q.corrigeBy = cur;
+  renderPrimes();
+  try { await updateDoc(STATE_DOC, new FieldPath('qsp', tk), q); toast('✓ QSP enregistré'); }
+  catch (e) { console.error('qspSaisir', e); await saveState(); toast('✓ QSP enregistré'); }
+};
+// Lecture d'un classeur d'export QSP (tableau de lignes)
+async function qspLignesXlsx(buf){
+  if (!window.XLSX) await chargerScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+  const wb = XLSX.read(buf, { type: 'array' });
+  return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null });
+}
+const qspCle = lib => qspNorm(lib).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+// Import : fichiers .xlsx des indicateurs (titre en A1, colonnes Rang | Magasin | N-1 | N), .zip qui les contient,
+// et/ou export « QSP » (Magasin | Score qualité | Rank qualité | … | Score QSP | Rank QSP)
+window.qspImporter = async function(tk, fichiers){
+  if (!isAdmin(cur) || !fichiers || !fichiers.length) return;
+  try {
+    const classeurs = [];
+    for (const f of [...fichiers]) {
+      if (/\.zip$/i.test(f.name)) {
+        if (!window.JSZip) await chargerScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+        const z = await JSZip.loadAsync(await f.arrayBuffer());
+        for (const n of Object.keys(z.files)) if (/\.xlsx?$/i.test(n) && !z.files[n].dir) classeurs.push({ nom: n, lignes: await qspLignesXlsx(await z.files[n].async('arraybuffer')) });
+      } else classeurs.push({ nom: f.name, lignes: await qspLignesXlsx(await f.arrayBuffer()) });
+    }
+    if (!STATE.qsp) STATE.qsp = {};
+    const q = STATE.qsp[tk] = STATE.qsp[tk] || {};
+    let nbInd = 0, famille = false;
+    const reseauRangs = {};
+    classeurs.forEach(({ nom, lignes }) => {
+      const per = (lignes.slice(0, 4).flat().map(String).join(' ').match(/du (\d{2}\/\d{2}\/\d{4}) au (\d{2}\/\d{2}\/\d{4})/i) || []);
+      if (per[1]) q.periode = per[1] + ' → ' + per[2];
+      const iEnt = lignes.findIndex(r => r && r.some(c => qspNorm(c) === 'magasin'));
+      if (iEnt < 0) return;
+      const ent = lignes[iEnt].map(qspNorm);
+      const iMag = ent.indexOf('magasin');
+      const data = lignes.slice(iEnt + 1).filter(r => r && r[iMag]);
+      const iBerck = data.findIndex(r => qspNorm(r[iMag]).includes('berck'));
+      if (ent.some(h => h.includes('score qsp'))) {           // export « QSP » (familles)
+        const col = (t, fam) => ent.findIndex(h => h.includes(t) && h.includes(fam));
+        const b = data[iBerck]; if (!b) return;
+        const num = i => (i >= 0 && typeof b[i] === 'number') ? b[i] : null;
+        q.familles = {}; QSP_FAMILLES.forEach(f => { q.familles[f.k] = { score: num(col('score', f.k)), rang: num(col('rank', f.k)) }; });
+        q.scoreQSP = num(col('score', 'qsp')); q.rangQSP = num(col('rank', 'qsp')); q.nbMagasins = data.length; famille = true;
+        return;
+      }
+      // fichier d'un indicateur : 1re colonne = rang, valeur = dernière colonne (N, ou % pour le stock âgé)
+      const lib = String((lignes[0] || [])[0] || nom.replace(/\.xlsx?$/i, '')).trim();
+      const iVal = ent.length - 1;
+      const val = r => (typeof r[iVal] === 'number') ? r[iVal] : null;
+      const valides = data.filter(r => qspValide(val(r)));
+      if (!valides.length) return;
+      const sens = val(valides[0]) >= val(valides[valides.length - 1]) ? 'haut' : 'bas';
+      const b = data[iBerck];
+      const k = qspCle(lib);
+      const ancien = (q.ind || {})[k] || {};
+      q.ind = q.ind || {};
+      q.ind[k] = { lib, sens, val: b ? val(b) : null, rang: b ? Number(b[0]) || (iBerck + 1) : null, nb: data.length,
+                   valeurs: valides.filter(r => r !== b).map(val), valCorr: ancien.valCorr ?? null };
+      data.forEach((r, i) => { const m = String(r[iMag]).trim(); reseauRangs[m] = reseauRangs[m] || {}; reseauRangs[m][k] = Number(r[0]) || (i + 1); });
+      nbInd++;
+    });
+    if (nbInd) {   // total des rangs par magasin (pour estimer le rang QSP de Berck après correction)
+      const cles = Object.keys(q.ind);
+      q.reseau = {};
+      Object.entries(reseauRangs).forEach(([m, rg]) => { if (cles.every(c => rg[c])) q.reseau[m] = cles.reduce((s, c) => s + rg[c], 0); });
+      if (!q.nbMagasins) q.nbMagasins = Object.keys(q.reseau).length;
+    }
+    if (!nbInd && !famille) throw new Error('aucun export QSP reconnu');
+    q.importAt = new Date().toISOString(); q.by = cur;
+    renderPrimes();
+    try { await updateDoc(STATE_DOC, new FieldPath('qsp', tk), q); } catch (e) { console.error(e); await saveState(); }
+    toast(`✓ QSP importé : ${nbInd} indicateur(s)${famille ? ' + rang QSP ' + q.rangQSP : ''}`);
+  } catch (e) { console.error('qspImporter', e); toast('⚠ Import QSP impossible : ' + e.message); }
+};
+
 window.primeChangerMois = function(d){
   const moisDispo = [...new Set(Object.keys(margeData).map(x => x.slice(0, 7)))].filter(m => m >= '2026-10' && joursDuMois(m, true).length).sort();
   const i = moisDispo.indexOf(primeMois) + d;
