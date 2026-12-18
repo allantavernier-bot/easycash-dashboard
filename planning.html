@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 19/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 19/12/2026 (2) · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -5861,9 +5861,14 @@ function perfMagasinTrimestre(tk){
   return { obj, real, jours, pct: obj > 0 ? real / obj * 100 : 0 };
 }
 // Membres du trimestre (présents au moins un jour à Berck dans le mois) et nombre de mois de présence
+// Décisions Allan (19/12/2026) : Matthieu n'est pas concerné par le Bloc 2 (prénom, son identifiant est généré) ;
+// Anthony touche exceptionnellement les 3 mois du T4 2026 (il a largement contribué aux résultats de Berck avant de partir le 30/11).
+const QSP_EXCLUS_PRENOMS = ['matthieu'];
+const QSP_PRESENCE_FORCEE = { '2026-T4': { anthony: 3 } };
 function membresTrimestre(tk){
   const parUid = {};
-  moisDuTrimestre(tk).forEach(m => { if (Object.keys(margeData).some(d => d.startsWith(m))) membresMois(m).forEach(u => { if (u !== 'allan') parUid[u] = (parUid[u] || 0) + 1; }); });
+  moisDuTrimestre(tk).forEach(m => { if (Object.keys(margeData).some(d => d.startsWith(m))) membresMois(m).forEach(u => { if (u !== 'allan' && !QSP_EXCLUS_PRENOMS.includes(prenomKey(u))) parUid[u] = (parUid[u] || 0) + 1; }); });
+  Object.entries(QSP_PRESENCE_FORCEE[tk] || {}).forEach(([u, n]) => { if (parUid[u]) parUid[u] = n; });
   return parUid;
 }
 function calculBloc2(uid, tk, moisPresence){
