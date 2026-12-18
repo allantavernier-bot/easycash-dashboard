@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 18/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 19/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -5635,7 +5635,7 @@ function renderPrimes(){
   // Bloc 2 (QSP, trimestriel) : trimestre du mois affiché
   const tkQ = trimestreDe(primeMois);
   const idsQ = Object.entries(membresTrimestre(tkQ)).filter(([u]) => voirTout || u === cur);
-  wrap.innerHTML = nav + htmlBloc2(tkQ, voirTout, idsQ) + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px">${cartes}</div>
+  wrap.innerHTML = nav + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-bottom:12px">${cartes}</div>` + htmlBloc2(tkQ, voirTout, idsQ) + `
     <div style="font-size:10px;color:var(--t3);margin-top:8px">Estimation indicative selon la note de service 2026/00002 ; le montant définitif est calculé en fin de mois sur les chiffres validés.${voirTout ? ' · Vue direction : chaque collaborateur ne voit que sa propre case. « 📄 Exporter PDF » : synthèse du mois pour la paie.' : ''}</div>`;
 }
 // ── Export PDF : synthèse des primes du mois sélectionné (direction) ──
@@ -5842,11 +5842,13 @@ function rangDansReseau(v, valeurs, sens){
   const mieux = valeurs.filter(x => sens === 'haut' ? x >= v : x <= v).length;
   return mieux + 1;
 }
+// Correction effective : saisie ET différente de la valeur importée (19/12/2026 : la case est pré-remplie avec la valeur de l'export)
+const qspCorrEff = i => i.valCorr != null && !(qspValide(i.val) && Math.abs(i.valCorr - i.val) < 1e-9);
 // Rang QSP estimé : total des rangs des indicateurs de Berck (corrigés) comparé au total des autres magasins
 function rangQSPEstime(q){
   if (!q || !q.ind || !q.reseau) return null;
   let total = 0, corr = false;
-  Object.values(q.ind).forEach(i => { const rc = i.valCorr != null ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null; if (rc) corr = true; total += rc || i.rang || 0; });
+  Object.values(q.ind).forEach(i => { const rc = qspCorrEff(i) ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null; if (rc) corr = true; total += rc || i.rang || 0; });
   const autres = Object.entries(q.reseau).filter(([m]) => !qspNorm(m).includes('berck')).map(([, t]) => t);
   return { total, rang: 1 + autres.filter(t => t < total).length, corrige: corr, sur: autres.length + 1 };
 }
@@ -5889,7 +5891,7 @@ function htmlBloc2(tk, voirTout, ids){
   const est = rangQSPEstime(q);
   const eco = perfMagasinTrimestre(tk), pal = palierPrime(eco.pct);
   const enCours = iso(new Date()).slice(0, 7) <= moisDuTrimestre(tk)[2];
-  const inp = (champ, val, w, step) => `<input type="number" min="0" step="${step || 1}" value="${val ?? ''}" placeholder="—" onchange="window.qspSaisir('${tk}','${champ}',this.value)" onkeydown="if(event.key==='Enter')this.blur()" style="width:${w || 64}px;padding:3px 6px;border:1px solid var(--bm);border-radius:5px;font-size:12px;text-align:right">`;
+  const inp = (champ, val, w, step) => `<input type="number" min="0" step="${step || 1}" value="${val == null ? '' : +Number(val).toFixed(6)}" placeholder="—" onchange="window.qspSaisir('${tk}','${champ}',this.value)" onkeydown="if(event.key==='Enter')this.blur()" style="width:${w || 64}px;padding:3px 6px;border:1px solid var(--bm);border-radius:5px;font-size:12px;text-align:right">`;
   const th = t => `<th style="text-align:right;padding:4px 6px;font-weight:500">${t}</th>`;
   // Les 9 indicateurs
   let blocInd = '';
@@ -5897,14 +5899,14 @@ function htmlBloc2(tk, voirTout, ids){
   if (inds.length) {
     blocInd = `<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--t2);font-size:11px"><th style="text-align:left;padding:4px 6px;font-weight:500">Indicateur</th>${th('Berck')}${th('Rang')}${voirTout ? th('Correction') : ''}${th('Rang corrigé')}</tr></thead><tbody>`
       + inds.map(([k, i]) => {
-        const rc = i.valCorr != null ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null;
+        const rc = qspCorrEff(i) ? rangDansReseau(i.valCorr, i.valeurs || [], i.sens) : null;
         const pas = qspNorm(i.lib).startsWith('taux') ? 0.001 : (qspNorm(i.lib).includes('note') ? 0.01 : 1);
         return `<tr style="border-top:1px solid var(--b)"><td style="padding:4px 6px">${i.lib}<span style="color:var(--t3);font-size:10px"> ${i.sens === 'haut' ? '↑' : '↓'}</span></td>
           <td style="padding:4px 6px;text-align:right">${fmtIndQSP(i, i.val)}</td><td style="padding:4px 6px;text-align:right">${i.rang || '—'}<span style="color:var(--t3);font-size:10px">/${i.nb || '?'}</span></td>
-          ${voirTout ? `<td style="padding:4px 6px;text-align:right">${inp('ind.' + k + '.valCorr', i.valCorr, 72, pas)}</td>` : ''}
-          <td style="padding:4px 6px;text-align:right;${rc ? 'font-weight:700;color:var(--bl)' : 'color:var(--t3)'}">${rc ? rc + (i.valCorr != null ? ` <span style="font-size:10px;font-weight:400">(${fmtIndQSP(i, i.valCorr)})</span>` : '') : '—'}</td></tr>`; }).join('')
+          ${voirTout ? `<td style="padding:4px 6px;text-align:right">${inp('ind.' + k + '.valCorr', qspCorrEff(i) ? i.valCorr : (qspValide(i.val) ? i.val : null), 72, pas)}</td>` : ''}
+          <td style="padding:4px 6px;text-align:right;${rc ? 'font-weight:700;color:var(--bl)' : 'color:var(--t3)'}">${rc ? rc + (qspCorrEff(i) ? ` <span style="font-size:10px;font-weight:400">(${fmtIndQSP(i, i.valCorr)})</span>` : '') : '—'}</td></tr>`; }).join('')
       + `<tr style="border-top:2px solid var(--bm);font-weight:600"><td style="padding:4px 6px">Total des rangs</td><td></td><td style="padding:4px 6px;text-align:right">${inds.reduce((s, [, i]) => s + (i.rang || 0), 0)}</td>${voirTout ? '<td></td>' : ''}<td style="padding:4px 6px;text-align:right;color:var(--bl)">${est && est.corrige ? est.total : '—'}</td></tr></tbody></table>
-      <div style="font-size:10px;color:var(--t3);margin-top:3px">↑ plus c'est haut, mieux c'est · ↓ plus c'est bas, mieux c'est · « non remonté » = 0 dans l'outil de l'enseigne : Berck est alors classé parmi les derniers. Saisir la vraie valeur dans « Correction » (taux en décimal : 1,2 % = 0,012).</div>`;
+      <div style="font-size:10px;color:var(--t3);margin-top:3px">↑ plus c'est haut, mieux c'est · ↓ plus c'est bas, mieux c'est · « non remonté » = 0 dans l'outil de l'enseigne : Berck est alors classé parmi les derniers. La case « Correction » reprend la valeur de l'export : ne la modifier que si elle est fausse ou absente (taux en décimal : 1,2 % = 0,012).</div>`;
   } else blocInd = `<div style="font-size:12px;color:var(--t3);padding:6px 0">Importer les 9 exports d'indicateurs (fichiers .xlsx ou le .zip reçu) pour voir le détail.</div>`;
   // Familles et rang officiel (export « QSP »)
   const famTxt = QSP_FAMILLES.map(f => { const v = (q.familles || {})[f.k] || {}; return v.rang ? `${f.lib} ${v.rang}e` : null; }).filter(Boolean).join(' · ');
@@ -5954,6 +5956,7 @@ window.qspSaisir = async function(tk, champ, val){
   const p = champ.split('.');
   let o = q; for (let i = 0; i < p.length - 1; i++) { o[p[i]] = o[p[i]] || {}; o = o[p[i]]; }
   o[p[p.length - 1]] = v;
+  if (champ.endsWith('valCorr') && o.val != null && v != null && Math.abs(v - o.val) < 1e-9) o.valCorr = null; // inchangé = valeur de l'export
   q.corrigeAt = new Date().toISOString(); q.corrigeBy = cur;
   renderPrimes();
   try { await updateDoc(STATE_DOC, new FieldPath('qsp', tk), q); toast('✓ QSP enregistré'); }
