@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 19/12/2026 (2) · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 24/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -2322,17 +2322,7 @@ function renderPlanning(){
   }
 
   let bH='';
-  // Ligne Allan
-  bH+=`<div class="pr" style="background:#FAFAF8"><div class="ppers" style="border-right:1px solid var(--b)">
-    <div class="av" style="background:#EFEFED;color:#2A2A28">AT</div>
-    <div><div class="pname">Allan</div><div class="prole">Directeur</div></div>
-  </div>`;
-  DAYS.forEach((d,i)=>{
-    const dISO=iso(dates[i]);
-    const ec=(editMode&&isAdm)?` editable" onclick="window.openModal('allan','${d}'`:'';
-    bH+=`<div class="dc${isToday(dates[i])?' today-col':''}${ec?ec+')':''}">${slotHTML('allan',d,dISO)}</div>`;
-  });
-  bH+='</div><div style="height:2px;background:var(--bm);grid-column:1/-1"></div>';
+  // Ligne Allan (présence à la demi-journée) retirée du planning le 24/12/2026 à la demande d'Allan
 
   // Lignes salariés
   const cnt=[0,0,0,0,0,0];

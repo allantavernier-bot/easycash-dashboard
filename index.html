@@ -58,6 +58,7 @@
   /* Cards */
   .row2 { display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-bottom:16px; }
   .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:16px; }
+  .row3.row2eq { grid-template-columns:1fr 1fr; }
   .row1 { margin-bottom:16px; }
   .card { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px; }
   .card-title { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:14px; }
@@ -103,7 +104,7 @@
 
   @media(max-width:768px){
     .kpi-grid,.annual-kpis{grid-template-columns:repeat(2,1fr)}
-    .row2,.row3{grid-template-columns:1fr}
+    .row2,.row3,.row3.row2eq{grid-template-columns:1fr}
     .main{padding:14px}
     .tab{padding:10px 12px;font-size:12px}
   }
@@ -174,6 +175,7 @@
   <div class="tab" onclick="switchTab('annual')">📊 Vue annuelle</div>
   <div class="tab" id="tab-categories" onclick="switchTab('categories')">🏷️ Catégories</div>
   <div class="tab" onclick="switchTab('realise')">🎯 Réalisé vs Objectif</div>
+  <div class="tab" onclick="switchTab('reseau')">🏁 Réseau</div>
 </div>
 
 <!-- LOADER -->
@@ -195,7 +197,7 @@
     <div class="kpi red"><div class="kpi-label">CA du jour</div><div class="kpi-value val-red" id="kpi-ca">—</div><div class="kpi-delta" id="kpi-ca-delta">—</div></div>
     <div class="kpi blue"><div class="kpi-label">Cumul écart marge</div><div class="kpi-value val-blue" id="kpi-cumul">—</div><div class="kpi-delta" id="kpi-cumul-sub">Depuis le 1er avril</div></div>
   </div>
-  <div class="row2">
+  <div class="row1">
     <div class="card">
       <div class="card-title" id="margeChartTitle">Évolution marge — 14 derniers jours</div>
       <div class="marge-period">
@@ -228,27 +230,15 @@
         <div class="legend-item"><div style="width:8px;height:8px;background:var(--amber);opacity:.7"></div>Écart journalier</div>
       </div>
     </div>
-    <div class="card">
-      <div class="card-title">Semaine en cours</div>
-      <div class="cumul-list" id="semaine-list"></div>
-    </div>
   </div>
-  <div class="row3">
+  <div class="row3 row2eq">
     <div class="card">
-      <div class="card-title">Transformation & activité</div>
-      <div class="tx-big" id="tx-transfo">—</div>
-      <div class="tx-sub" id="tx-transfo-sub">taux de transformation</div>
+      <div class="card-title">Activité</div>
       <div class="cumul-list" id="activite-list"></div>
     </div>
     <div class="card">
       <div class="card-title">Écarts cumulés</div>
       <div class="cumul-list" id="ecarts-list"></div>
-    </div>
-    <div class="card">
-      <div class="card-title">Synthèse CODIR</div>
-      <div class="cumul-list" id="codir-mini"></div>
-      <div class="progress-track"><div class="progress-fill" id="progress-fill-mini" style="width:0%"></div></div>
-      <div class="progress-labels"><span>0 €</span><span>481 000 €</span></div>
     </div>
   </div>
 </div>
@@ -284,12 +274,6 @@
         <div class="legend-item"><div style="width:12px;height:8px;background:rgba(248,81,73,0.6);border-radius:2px"></div>CA semaine</div>
         <div class="legend-item"><div style="width:12px;height:8px;background:rgba(63,185,80,0.7);border-radius:2px"></div>Marge semaine</div>
         <div class="legend-item"><div style="width:12px;height:8px;background:rgba(88,166,255,0.2);border-radius:2px;border:1px dashed var(--blue)"></div>Objectif marge</div>
-      </div>
-      <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px">
-        <div class="card-title">Taux de transformation moyen — Cible : 13 % à 18 %</div>
-        <div class="kpi-value" id="ann-tx-transfo" style="margin-bottom:8px;font-size:28px">—</div>
-        <div id="ann-tx-bar"></div>
-        <div class="kpi-delta delta-neu" id="ann-tx-sub" style="margin-top:6px">—</div>
       </div>
     </div>
     <div class="card" style="overflow:auto">
@@ -402,7 +386,7 @@
           </select>
         </div>
       </div>
-      <div style="position:relative;height:560px"><canvas id="catCompareChart"></canvas></div>
+      <div id="catCompareWrap" style="position:relative;height:560px"><canvas id="catCompareChart"></canvas></div>
     </div>
   </div>
 
@@ -569,6 +553,9 @@ function switchTab(tab) {
   if (tab === 'realise') {
     if (!window.vendeurRows) loadVendeurData().then(()=>rvoRender());
     else rvoRender();
+  }
+  if (tab === 'reseau') {
+    if (!window.perfData) loadPerf(); else renderPerf();
   }
 }
 
@@ -790,7 +777,7 @@ function renderDay() {
   const semCAcible = semRows.reduce((s,r)=>s+(parseNum(r['E'])||0),0);
   const semMargeCible = semRows.reduce((s,r)=>s+(parseNum(r['F'])||0),0);
   const semEcart = semMarge - semMargeCible;
-  document.getElementById('semaine-list').innerHTML = `
+  const semEl = document.getElementById('semaine-list'); if (semEl) semEl.innerHTML = `
     <div class="cumul-row"><span class="cumul-label">Semaine ${sem||'—'} — ${semRows.length} jours</span><span class="cumul-val badge ${semEcart>=0?'badge-green':'badge-red'}">${semEcart>=0?'+':''}${fmt(semEcart)} €</span></div>
     <div class="cumul-row"><span class="cumul-label">CA semaine</span><span class="cumul-val">${fmtE(semCA)}</span></div>
     <div class="cumul-row"><span class="cumul-label">Objectif CA</span><span class="cumul-val">${fmtE(semCAcible)}</span></div>
@@ -813,9 +800,6 @@ function renderDay() {
                     : txFromSQValid !== null ? txFromSQValid
                     : txFromForm;
     const txPct = txDisplay !== null ? fmt(txDisplay,1)+'%' : '—';
-    document.getElementById('tx-transfo').textContent = txPct;
-    document.getElementById('tx-transfo-sub').textContent = (nbVte!==null||nbCli!==null) ?
-      (nbVte!==null?fmt(nbVte):'—')+' ventes / '+(nbCli?fmt(Math.round(nbCli)):'—')+' clients' : 'données non saisies';
       document.getElementById('activite-list').innerHTML = `
     <div class="cumul-row"><span class="cumul-label">NB passages</span><span class="cumul-val">${nbCli?fmt(Math.round(nbCli)):'—'}</span></div>
     <div class="cumul-row" style="align-items:center">
@@ -841,8 +825,8 @@ function renderDay() {
   const ytdM = allRows.reduce((s,r)=>s+(parseNum(r['I'])||0),0);
   const ytdCA = allRows.reduce((s,r)=>s+(parseNum(r['G'])||0),0);
   const pct = OBJ_ANNUEL ? Math.min(100, ytdM/OBJ_ANNUEL*100) : 0;
-  document.getElementById('progress-fill-mini').style.width = pct+'%';
-  document.getElementById('codir-mini').innerHTML = `
+  const pfm = document.getElementById('progress-fill-mini'); if (pfm) pfm.style.width = pct+'%';
+  const cdm = document.getElementById('codir-mini'); if (cdm) cdm.innerHTML = `
     <div class="cumul-row"><span class="cumul-label">Marge YTD</span><span class="cumul-val val-green">${fmtE(ytdM)}</span></div>
     <div class="cumul-row"><span class="cumul-label">Atteinte</span><span class="cumul-val val-amber">${fmt(pct,1)} %</span></div>
     <div class="cumul-row"><span class="cumul-label">CA YTD</span><span class="cumul-val">${fmtE(ytdCA)}</span></div>
@@ -1743,24 +1727,35 @@ function renderCategories() {
   const metric = CAT_METRIC_COL[document.getElementById('catMetricSelect').value];
   const compareRows = lastDate ? catRows.filter(r => r.DateISO === lastDate)
     .map(r => ({ label: r['C'], value: r[metric] || 0 }))
+    .filter(r => Math.abs(r.value) >= 0.005)
     .sort((a, b) => b.value - a.value) : [];
+  // Hauteur adaptée au nombre de familles : 1 libellé = 1 barre, jamais de libellé sauté
+  document.getElementById('catCompareWrap').style.height = Math.max(200, compareRows.length * 26 + 50) + 'px';
 
   if (catCompareChart) catCompareChart.destroy();
   catCompareChart = new Chart(document.getElementById('catCompareChart'), {
     type: 'bar',
     data: {
       labels: compareRows.map(r => r.label),
-      datasets: [{ data: compareRows.map(r => Math.round(r.value * 100) / 100), backgroundColor: 'rgba(188,140,255,0.6)' }]
+      datasets: [{ data: compareRows.map(r => Math.round(r.value * 100) / 100), backgroundColor: 'rgba(188,140,255,0.6)', categoryPercentage: 0.8, barPercentage: 0.9 }]
     },
     options: {
       indexAxis: 'y',
       responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      layout: { padding: { right: 70 } },
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: c => fmtE(c.parsed.x) } } },
       scales: {
         x: { beginAtZero: true, ticks: { color: '#7D8590', callback: v => v.toLocaleString('fr-FR') + ' €' }, grid: { color: 'rgba(255,255,255,0.04)' } },
-        y: { ticks: { color: '#7D8590' }, grid: { display: false } }
+        y: { ticks: { color: '#C9D1D9', autoSkip: false, font: { size: 11 } }, grid: { display: false } }
       }
-    }
+    },
+    plugins: [{ id: 'valeursFin', afterDatasetsDraw(ch) {
+      const ctx = ch.ctx, meta = ch.getDatasetMeta(0);
+      ctx.save(); ctx.font = '11px DM Sans, sans-serif'; ctx.fillStyle = '#7D8590'; ctx.textBaseline = 'middle';
+      meta.data.forEach((bar, i) => { ctx.fillText(fmtE(ch.data.datasets[0].data[i]), bar.x + 6, bar.y); });
+      ctx.restore();
+    } }]
   });
 
   // Multi-familles
@@ -2102,5 +2097,247 @@ function rvoRender(){
   <div style="font-size:10px;color:var(--muted);margin-top:8px;line-height:1.6">⚙️ Objectifs calculés au prorata présence × coefficient vente. Réalisé extrait du PDF <em>CA_des-vendeurs.pdf</em>.</div>
 </div>
 </div>
+
+<!-- PAGE RÉSEAU (v23/12/2026) : Statistiques Performance de l'intranet -->
+<div id="page-reseau" class="page" style="display:none">
+<div class="main">
+  <div class="date-selector" style="flex-wrap:wrap">
+    <label>Période :</label>
+    <select id="perf-periode" onchange="renderPerf()"></select>
+    <span id="perf-info" style="font-size:11px;color:var(--muted)"></span>
+  </div>
+  <div id="perf-vide" class="rvo-no-data" style="display:none"></div>
+  <div id="perf-contenu" style="display:none">
+    <div class="kpi-grid" id="perf-kpis"></div>
+
+    <div class="row1"><div class="card">
+      <div class="card-title" id="perf-rangs-titre">Rangs réseau — cible 120e</div>
+      <div style="overflow:auto"><table class="week-table" id="perf-rangs"></table></div>
+      <div style="font-size:10px;color:var(--muted);margin-top:8px;line-height:1.6">Rang 1 = meilleur magasin du réseau. « Pour gagner 1 place » : écart avec le magasin juste devant (d'après l'export). L'écart en valeur avec le 120e n'apparaît que si le 120e figure parmi les magasins affichés dans l'export.</div>
+    </div></div>
+
+    <div class="row2" style="grid-template-columns:1fr 1fr">
+      <div class="card">
+        <div class="card-title">Ventes — magasin / internet</div>
+        <div id="perf-canaux"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Achats — comptoir / extérieurs</div>
+        <div id="perf-achats"></div>
+      </div>
+    </div>
+
+    <div class="row1"><div class="card">
+      <div class="card-title">Familles — porteuses et à problème (vs réseau)</div>
+      <div style="position:relative;height:340px"><canvas id="perf-fam-chart"></canvas></div>
+      <div class="chart-legend" style="margin:8px 0 12px">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div>Porteuse : poids et taux ≥ réseau</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--amber)"></div>Volume mal margé : travailler les prix</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--blue)"></div>Bien margée mais trop petite : à développer</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div>À problème : poids et taux &lt; réseau</div>
+      </div>
+      <div style="overflow:auto"><table class="week-table" id="perf-familles"></table></div>
+      <div style="font-size:10px;color:var(--muted);margin-top:8px;line-height:1.6">Bulle = marge de la famille. Axe horizontal : poids dans ta marge − poids réseau (points). Axe vertical : ton taux de marge − taux réseau (points).<br>
+      « Si taux réseau » : marge en plus si la famille avait le taux de marge du réseau (à CA égal). « Si poids réseau » : marge en plus si la famille pesait autant que dans le réseau (à marge totale égale). Ordres de grandeur, à ne pas additionner.</div>
+    </div></div>
+
+    <div class="row1"><div class="card">
+      <div class="card-title">Évolution des rangs (cumuls du mois)</div>
+      <div style="position:relative;height:280px"><canvas id="perf-evol-chart"></canvas></div>
+    </div></div>
+  </div>
+</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  RÉSEAU — Statistiques Performance de l'intranet (PDF déposés dans Drive « Exports intranet »)
+// ═══════════════════════════════════════════════════════
+const RANG_CIBLE = 120;
+window.perfData = null;
+let perfFamChart = null, perfEvolChart = null;
+const PERF_SECTIONS_ORDRE = ['Ventes', 'Marge brute', 'Marge nette', 'Achats', 'Poids des achats extérieurs', 'Poids produits neufs', 'Fidélité', 'Stocks', 'Démarque', 'Clients'];
+const PERF_EVOL_KPIS = { 'ventes.chiffre_d_affaires': 'CA ventes', 'marge_brute.marge_brute': 'Marge brute', 'marge_brute.tx_marge_brute': 'Taux MB', 'achats.chiffre_d_affaires': 'CA achats', 'fidelite.taux_ca_encarte': 'CA encarté', 'stocks.stock_age': 'Stock âgé', 'demarque.taux_de_demarque': 'Démarque' };
+
+async function loadPerf() {
+  const vide = document.getElementById('perf-vide');
+  vide.style.display = 'block'; vide.textContent = 'Chargement…';
+  try {
+    const res = await fetch(SCRIPT_URL + '?action=perf&token=' + encodeURIComponent(getToken()) + magParam());
+    const raw = await res.json();
+    if (!raw || raw.status === 'error') throw new Error(raw && raw.message || 'Erreur Web App');
+    window.perfData = raw.perf || [];
+  } catch (e) { window.perfData = []; vide.innerHTML = 'Erreur de chargement<br><small>' + e.message + '</small>'; return; }
+  const sel = document.getElementById('perf-periode');
+  const cles = {};
+  window.perfData.forEach(p => { cles[p.du + '|' + p.au] = p; });
+  const liste = Object.keys(cles).sort((a, b) => { const [da, aa] = a.split('|'), [db, ab] = b.split('|'); return aa !== ab ? (aa < ab ? 1 : -1) : (da < db ? -1 : 1); });
+  const fr = iso => iso.split('-').reverse().join('/');
+  sel.innerHTML = liste.map(k => { const [du, au] = k.split('|'); return `<option value="${k}">${du === au ? 'Journée du ' + fr(au) : 'Du ' + fr(du) + ' au ' + fr(au)}</option>`; }).join('');
+  // Par défaut : le cumul (du ≠ au) le plus récent
+  const cumul = liste.find(k => { const [du, au] = k.split('|'); return du !== au; });
+  if (cumul) sel.value = cumul;
+  renderPerf();
+}
+
+function perfFmt(v, u) {
+  if (v === null || v === undefined || isNaN(v)) return '—';
+  if (u === '€') return fmtE(Math.round(v));
+  if (u === '%') return fmt(v, 2) + ' %';
+  if (u === 'pts') return fmt(v, 2) + ' pts';
+  return fmt(v);
+}
+
+function renderPerf() {
+  const vide = document.getElementById('perf-vide'), contenu = document.getElementById('perf-contenu');
+  const D = window.perfData || [];
+  if (!D.length) {
+    vide.style.display = 'block'; contenu.style.display = 'none';
+    vide.innerHTML = 'Aucun export de l\'intranet pour ce magasin.<br><small>Dépose les PDF « Statistiques Performance » dans le dossier Drive « Exports intranet » : ils sont importés automatiquement (toutes les heures).</small>';
+    return;
+  }
+  vide.style.display = 'none'; contenu.style.display = 'block';
+  const [du, au] = document.getElementById('perf-periode').value.split('|');
+  const tous = D.find(p => p.du === du && p.au === au && p.source === 'tous');
+  const mag = D.find(p => p.du === du && p.au === au && p.source === 'magasins');
+  const ref = tous || mag;
+  const K = ref.data.kpis || {};
+  document.getElementById('perf-info').textContent = (tous ? 'Toutes sources' : 'Magasins seulement') + (mag && tous ? ' + version « Magasins »' : '') + ' · édité le ' + (ref.edite || '—');
+
+  // Rang précédent : même type de période (cumul du mois ou journée), date « au » antérieure
+  const estCumul = du !== au;
+  const prec = D.filter(p => p.source === ref.source && p.au < au && ((p.du !== p.au) === estCumul)).sort((a, b) => a.au < b.au ? 1 : -1)[0];
+  const KP = prec ? prec.data.kpis || {} : {};
+
+  // ── Tuiles ──
+  const avecRang = Object.entries(K).filter(([, k]) => k.r);
+  const ok = avecRang.filter(([, k]) => k.r <= RANG_CIBLE).length;
+  const t = (lab, val, sub, cls) => `<div class="kpi ${cls}"><div class="kpi-label">${lab}</div><div class="kpi-value val-${cls}">${val}</div><div class="kpi-delta delta-neu">${sub}</div></div>`;
+  const kV = K['ventes.chiffre_d_affaires'] || {}, kM = K['marge_brute.marge_brute'] || {}, kT = K['marge_brute.tx_marge_brute'] || {};
+  document.getElementById('perf-kpis').innerHTML =
+    t('Critères dans la cible', ok + ' / ' + avecRang.length, 'rang ≤ ' + RANG_CIBLE + 'e', ok >= avecRang.length / 2 ? 'green' : 'red') +
+    t('CA ventes', perfFmt(kV.v, '€'), 'rang ' + (kV.r || '—'), 'blue') +
+    t('Marge brute', perfFmt(kM.v, '€'), 'rang ' + (kM.r || '—'), 'green') +
+    t('Taux de marge brute', perfFmt(kT.v, '%'), 'rang ' + (kT.r || '—'), 'amber');
+
+  // ── Tableau des rangs ──
+  let html = '<thead><tr><th>Indicateur</th><th>Valeur</th><th>Rang</th><th>vs cible</th><th>Évol. rang</th><th>Pour gagner 1 place</th></tr></thead><tbody>';
+  PERF_SECTIONS_ORDRE.concat([...new Set(Object.values(K).map(k => k.s))].filter(s => !PERF_SECTIONS_ORDRE.includes(s))).forEach(sec => {
+    const lignes = Object.entries(K).filter(([, k]) => k.s === sec && k.r);
+    if (!lignes.length) return;
+    html += `<tr><td colspan="6" style="color:var(--text);font-weight:600;padding-top:12px">${sec}</td></tr>`;
+    lignes.forEach(([id, k]) => {
+      const dedans = k.r <= RANG_CIBLE;
+      const ecart = RANG_CIBLE - k.r;
+      const v120 = (k.voisins || []).find(v => v[0] === RANG_CIBLE);
+      const devant = (k.voisins || []).filter(v => v[0] < k.r).sort((a, b) => b[0] - a[0])[0];
+      const p = KP[id];
+      const evo = p && p.r ? p.r - k.r : null;
+      html += `<tr>
+        <td>${(k.l.charAt(0) + k.l.slice(1).toLowerCase()).replace(/\bca\b/g, 'CA')}</td>
+        <td>${perfFmt(k.v, k.u)}</td>
+        <td style="color:${dedans ? 'var(--green)' : 'var(--red)'};font-weight:600">${k.r}e</td>
+        <td style="color:${dedans ? 'var(--green)' : 'var(--red)'}">${dedans ? '✓ ' + (ecart ? ecart + ' pl. d\'avance' : 'pile') : (-ecart) + ' pl.' + (v120 ? ' · 120e : ' + perfFmt(v120[2], k.u) : '')}</td>
+        <td style="color:${evo > 0 ? 'var(--green)' : evo < 0 ? 'var(--red)' : 'var(--muted)'}">${evo === null ? '—' : evo > 0 ? '↑ ' + evo : evo < 0 ? '↓ ' + (-evo) : '='}</td>
+        <td style="color:var(--muted)">${devant ? (k.u === '%' || k.u === 'pts' ? fmt(Math.abs(devant[2] - k.v), 2) + ' pt' : perfFmt(Math.abs(devant[2] - k.v), k.u)) + ' <span style="font-size:10px">(' + devant[1] + ')</span>' : '—'}</td>
+      </tr>`;
+    });
+  });
+  document.getElementById('perf-rangs').innerHTML = html + '</tbody>';
+  document.getElementById('perf-rangs-titre').textContent = 'Rangs réseau — cible ' + RANG_CIBLE + 'e' + (prec ? ' (évolution vs le ' + prec.au.split('-').reverse().join('/') + ')' : '');
+
+  // ── Canaux de vente ──
+  const ligne = (lab, a, b, c, d) => `<div class="cumul-row" style="display:grid;grid-template-columns:${d !== undefined ? '1.4fr 1fr 1fr 1fr .9fr' : '1.8fr 1fr .8fr .6fr'};gap:6px"><span class="cumul-label">${lab}</span><span class="cumul-val" style="text-align:right">${a}</span><span class="cumul-val" style="text-align:right">${b}</span><span class="cumul-val" style="text-align:right">${c}</span>${d !== undefined ? '<span class="cumul-val" style="color:var(--amber);text-align:right">' + d + '</span>' : ''}</div>`;
+  const elC = document.getElementById('perf-canaux');
+  if (tous && mag) {
+    const KT = tous.data.kpis, KM = mag.data.kpis;
+    const g = (k, id) => (k[id] || {}).v;
+    const rows = [['CA', 'ventes.chiffre_d_affaires', '€'], ['Nombre d\'actes', 'ventes.nombre_d_actes', ''], ['Marge brute', 'marge_brute.marge_brute', '€']];
+    let h = ligne('<b>Ventes</b>', 'Total', 'Magasin', 'Internet', 'Part internet');
+    rows.forEach(([lab, id, u]) => { const T = g(KT, id), M = g(KM, id); const I = (T != null && M != null) ? T - M : null; h += ligne(lab, perfFmt(T, u), perfFmt(M, u), perfFmt(I, u), T ? fmt(I / T * 100, 1) + ' %' : '—'); });
+    const tT = g(KT, 'marge_brute.tx_marge_brute'), tM = g(KM, 'marge_brute.tx_marge_brute');
+    const mbI = g(KT, 'marge_brute.marge_brute') - g(KM, 'marge_brute.marge_brute'), caI = g(KT, 'ventes.chiffre_d_affaires') - g(KM, 'ventes.chiffre_d_affaires');
+    h += ligne('Taux de marge', perfFmt(tT, '%'), perfFmt(tM, '%'), caI ? perfFmt(mbI / caI * 100, '%') : '—', '');
+    h += `<div style="font-size:10px;color:var(--muted);margin-top:8px">Internet = EasyCash.fr + marketplaces (export « toutes sources » moins export « Magasins »). Rang CA ventes magasin seul : ${(KM['ventes.chiffre_d_affaires'] || {}).r || '—'}e.</div>`;
+    elC.innerHTML = h;
+  } else elC.innerHTML = '<div style="font-size:12px;color:var(--muted)">Il faut les deux exports de la même période : « toutes sources » et « Magasins » seulement.</div>';
+
+  // ── Achats comptoir / extérieurs ──
+  const ach = K['achats.chiffre_d_affaires'] || {}, ext = K['poids_des_achats_exterieurs.achats_ext_fournisseurs_transferts'] || {};
+  const txExt = K['poids_des_achats_exterieurs.taux_d_achat_ext_global'] || {}, nbF = K['poids_des_achats_exterieurs.nb_d_acte_achat_fournisseur'] || {};
+  const txTr = K['poids_des_achats_exterieurs.taux_d_achat_ext_transferts'] || {};
+  const elA = document.getElementById('perf-achats');
+  if (ach.v != null && ext.v != null) {
+    const comptoir = ach.v - ext.v;
+    let h = ligne('<b>Achats</b>', 'Montant', 'Part', 'Rang');
+    h += ligne('Total achats', perfFmt(ach.v, '€'), '100 %', (ach.r || '—') + 'e');
+    h += ligne('Comptoir (particuliers)', perfFmt(comptoir, '€'), ach.v ? fmt(comptoir / ach.v * 100, 1) + ' %' : '—', '');
+    h += ligne('Extérieurs (fournisseurs + transferts)', perfFmt(ext.v, '€'), perfFmt(txExt.v, '%'), (txExt.r || '—') + 'e');
+    h += ligne('dont transferts', '', perfFmt(txTr.v, '%'), (txTr.r || '—') + 'e');
+    h += ligne('Actes d\'achat fournisseur', fmt(nbF.v), '', (nbF.r || '—') + 'e');
+    if (mag && tous) { const aM = (mag.data.kpis['achats.chiffre_d_affaires'] || {}).v; if (aM != null) h += ligne('Achats internet (rachat en ligne)', perfFmt(ach.v - aM, '€'), ach.v ? fmt((ach.v - aM) / ach.v * 100, 1) + ' %' : '—', ''); }
+    h += ligne('Panier moyen achat', perfFmt((K['achats.panier_moyen'] || {}).v, '€'), '', ((K['achats.panier_moyen'] || {}).r || '—') + 'e');
+    elA.innerHTML = h;
+  } else elA.innerHTML = '<div style="font-size:12px;color:var(--muted)">Données d\'achat absentes de l\'export.</div>';
+
+  // ── Familles ──
+  const F = (ref.data.familles || []).filter(f => f.poids != null && f.taux != null);
+  const mbTot = kM.v || 0;
+  const diag = f => {
+    const dp = f.poids - f.poidsRes, dt = f.taux - f.tauxRes;
+    if (dp >= 0 && dt >= 0) return ['🟢 Porteuse', 'green'];
+    if (dp >= 0 && dt < 0) return ['🟠 Volume mal margé', 'amber'];
+    if (dp < 0 && dt >= 0) return ['🔵 À développer', 'blue'];
+    return ['🔴 À problème', 'red'];
+  };
+  const coul = { green: '63,185,80', amber: '227,179,65', blue: '88,166,255', red: '248,81,73' };
+  const lignesF = F.map(f => {
+    const ca = f.taux > 0 ? f.marge / (f.taux / 100) : 0;
+    const gT = Math.max(0, ca * (f.tauxRes - f.taux) / 100);
+    const gP = Math.max(0, mbTot * (f.poidsRes - f.poids) / 100);
+    return Object.assign({}, f, { dp: f.poids - f.poidsRes, dt: f.taux - f.tauxRes, gT, gP, d: diag(f) });
+  }).sort((a, b) => (b.gT + b.gP) - (a.gT + a.gP));
+  let hf = '<thead><tr><th>Famille</th><th>Marge</th><th>Poids (réseau)</th><th>Taux (réseau)</th><th>Rang famille</th><th>Diagnostic</th><th>Si taux réseau</th><th>Si poids réseau</th></tr></thead><tbody>';
+  lignesF.forEach(f => {
+    const c = v => v >= 0 ? 'var(--green)' : 'var(--red)';
+    hf += `<tr><td>${f.nom}</td><td>${perfFmt(f.marge, '€')}</td>
+      <td>${fmt(f.poids, 1)} % <span style="color:${c(f.dp)};font-size:10px">(${f.dp >= 0 ? '+' : ''}${fmt(f.dp, 1)})</span> <span style="color:var(--muted);font-size:10px">${fmt(f.poidsRes, 1)} %</span></td>
+      <td>${fmt(f.taux, 1)} % <span style="color:${c(f.dt)};font-size:10px">(${f.dt >= 0 ? '+' : ''}${fmt(f.dt, 1)})</span> <span style="color:var(--muted);font-size:10px">${fmt(f.tauxRes, 1)} %</span></td>
+      <td style="color:${f.position <= RANG_CIBLE ? 'var(--green)' : 'var(--red)'}">${f.position || '—'}e</td>
+      <td style="color:var(--${f.d[1]});font-family:'DM Sans',sans-serif">${f.d[0]}</td>
+      <td style="color:${f.gT > 0 ? 'var(--amber)' : 'var(--muted)'}">${f.gT > 0 ? '+' + fmtE(Math.round(f.gT)) : '—'}</td>
+      <td style="color:${f.gP > 0 ? 'var(--amber)' : 'var(--muted)'}">${f.gP > 0 ? '+' + fmtE(Math.round(f.gP)) : '—'}</td></tr>`;
+  });
+  document.getElementById('perf-familles').innerHTML = hf + '</tbody>';
+  if (perfFamChart) perfFamChart.destroy();
+  const maxM = Math.max(1, ...lignesF.map(f => f.marge || 0));
+  perfFamChart = new Chart(document.getElementById('perf-fam-chart'), {
+    type: 'bubble',
+    data: { datasets: [{ data: lignesF.map(f => ({ x: f.dp, y: f.dt, r: 5 + 22 * Math.sqrt((f.marge || 0) / maxM), nom: f.nom, m: f.marge })),
+      backgroundColor: lignesF.map(f => 'rgba(' + coul[f.d[1]] + ',0.45)'), borderColor: lignesF.map(f => 'rgb(' + coul[f.d[1]] + ')') }] },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.raw.nom + ' — marge ' + fmtE(Math.round(c.raw.m)) + ' · poids ' + (c.raw.x >= 0 ? '+' : '') + fmt(c.raw.x, 1) + ' pt · taux ' + (c.raw.y >= 0 ? '+' : '') + fmt(c.raw.y, 1) + ' pt' } } },
+      scales: { x: { title: { display: true, text: 'Poids vs réseau (pts)', color: '#7D8590' }, ticks: { color: '#7D8590' }, grid: { color: c => c.tick.value === 0 ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.04)' } },
+                y: { title: { display: true, text: 'Taux de marge vs réseau (pts)', color: '#7D8590' }, ticks: { color: '#7D8590' }, grid: { color: c => c.tick.value === 0 ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.04)' } } } },
+    plugins: [{ id: 'nomsBulles', afterDatasetsDraw(ch) { const ctx = ch.ctx; ctx.save(); ctx.font = '10px DM Sans, sans-serif'; ctx.fillStyle = '#C9D1D9'; ctx.textAlign = 'center';
+      ch.getDatasetMeta(0).data.forEach((pt, i) => { const n = lignesF[i].nom.split(/[ \/-]/)[0]; ctx.fillText(n, pt.x, pt.y - pt.options.radius - 3); }); ctx.restore(); } }]
+  });
+
+  // ── Évolution des rangs (cumuls, même source) ──
+  const hist = D.filter(p => p.source === ref.source && p.du !== p.au).sort((a, b) => a.au < b.au ? -1 : 1);
+  if (perfEvolChart) perfEvolChart.destroy();
+  const couls = ['#58A6FF', '#3FB950', '#E3B341', '#F85149', '#BC8CFF', '#39C5CF', '#FF9492'];
+  perfEvolChart = new Chart(document.getElementById('perf-evol-chart'), {
+    type: 'line',
+    data: { labels: hist.map(p => p.au.split('-').reverse().slice(0, 2).join('/')),
+      datasets: Object.entries(PERF_EVOL_KPIS).map(([id, lab], i) => ({ label: lab, data: hist.map(p => ((p.data.kpis || {})[id] || {}).r || null), borderColor: couls[i], backgroundColor: couls[i], tension: .2, pointRadius: 3, spanGaps: true }))
+        .concat([{ label: 'Cible ' + RANG_CIBLE + 'e', data: hist.map(() => RANG_CIBLE), borderColor: 'rgba(255,255,255,0.4)', borderDash: [5, 4], pointRadius: 0 }]) },
+    options: { responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#7D8590', boxWidth: 10, font: { size: 11 } } } },
+      scales: { x: { ticks: { color: '#7D8590' }, grid: { color: 'rgba(255,255,255,0.04)' } },
+                y: { reverse: true, title: { display: true, text: 'Rang (1 = meilleur)', color: '#7D8590' }, ticks: { color: '#7D8590' }, grid: { color: 'rgba(255,255,255,0.04)' } } } }
+  });
+}
+</script>
 </body>
 </html>
