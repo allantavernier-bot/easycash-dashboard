@@ -2146,6 +2146,18 @@ function rvoRender(){
       <div style="position:relative;height:280px"><canvas id="perf-evol-chart"></canvas></div>
     </div></div>
   </div>
+  <div class="row1" id="gamme-zone" style="display:none"><div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <div class="card-title" style="margin:0" id="gamme-titre">Couverture de gamme</div>
+      <select id="gamme-famille" onchange="renderGamme()" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:12px;font-family:'DM Sans',sans-serif"></select>
+    </div>
+    <div class="kpi-grid" id="gamme-kpis"></div>
+    <div class="row2" style="grid-template-columns:1fr 1fr;margin-bottom:0">
+      <div><div class="card-title">🔴 Ruptures — modèles demandés sans stock vendable</div><div style="overflow:auto;max-height:420px"><table class="week-table" id="gamme-ruptures"></table></div></div>
+      <div><div class="card-title">🟠 Stock à travailler</div><div style="overflow:auto;max-height:420px"><table class="week-table" id="gamme-stock"></table></div></div>
+    </div>
+    <div style="font-size:10px;color:var(--muted);margin-top:8px;line-height:1.6">Couverture = part du volume réseau (colonne « % Volume » de l'export) représentée par les modèles que tu as en stock vendable. Kyklos = stock disponible à commander. Délai = délai moyen de vente dans le réseau (jours).<br>« Stock à travailler » : pièces non vendables (stock total − stock vendable) et modèles lents (moins de 0,5 % du volume) avec 3 pièces vendables ou plus.</div>
+  </div></div>
 </div>
 </div>
 
@@ -2167,7 +2179,8 @@ async function loadPerf() {
     const raw = await res.json();
     if (!raw || raw.status === 'error') throw new Error(raw && raw.message || 'Erreur Web App');
     window.perfData = raw.perf || [];
-  } catch (e) { window.perfData = []; vide.innerHTML = 'Erreur de chargement<br><small>' + e.message + '</small>'; return; }
+    window.gammeData = raw.gamme || [];
+  } catch (e) { window.perfData = []; window.gammeData = []; vide.innerHTML = 'Erreur de chargement<br><small>' + e.message + '</small>'; return; }
   const sel = document.getElementById('perf-periode');
   const cles = {};
   window.perfData.forEach(p => { cles[p.du + '|' + p.au] = p; });
@@ -2178,6 +2191,39 @@ async function loadPerf() {
   const cumul = liste.find(k => { const [du, au] = k.split('|'); return du !== au; });
   if (cumul) sel.value = cumul;
   renderPerf();
+  const gs = document.getElementById('gamme-famille');
+  gs.innerHTML = (window.gammeData || []).map((g, i) => `<option value="${i}">${g.famille}</option>`).join('');
+  renderGamme();
+}
+
+// ── Couverture de gamme (export « Gamme par modèle », dossier Drive « Exports intranet / Gamme <magasin> ») ──
+function gammeCouv(g) { const m = g.modeles || []; const t = m.reduce((s, x) => s + (x.v || 0), 0); return t ? m.filter(x => x.sv > 0).reduce((s, x) => s + (x.v || 0), 0) / t * 100 : null; }
+function renderGamme() {
+  const G = window.gammeData || [], zone = document.getElementById('gamme-zone');
+  if (!G.length) { zone.style.display = 'none'; return; }
+  zone.style.display = 'block';
+  const g = G[+document.getElementById('gamme-famille').value || 0];
+  const m = g.modeles || [];
+  const couv = gammeCouv(g), enStock = m.filter(x => x.sv > 0).length;
+  const sv = m.reduce((s, x) => s + (x.sv || 0), 0), st = m.reduce((s, x) => s + (x.st || 0), 0);
+  const ruptures = m.filter(x => !(x.sv > 0)).sort((a, b) => (b.v || 0) - (a.v || 0));
+  const h = g.historique || []; const prec = h.length > 1 ? h[h.length - 2] : null;
+  document.getElementById('gamme-titre').textContent = 'Couverture de gamme — export du ' + g.date.split('-').reverse().join('/');
+  const t = (lab, val, sub, cls) => `<div class="kpi ${cls}"><div class="kpi-label">${lab}</div><div class="kpi-value val-${cls}">${val}</div><div class="kpi-delta delta-neu">${sub}</div></div>`;
+  document.getElementById('gamme-kpis').innerHTML =
+    t('Volume réseau couvert', couv === null ? '—' : fmt(couv, 1) + ' %', prec && prec[1] != null ? 'précédent : ' + fmt(prec[1], 1) + ' % (' + prec[0].split('-').reverse().slice(0, 2).join('/') + ')' : 'modèles en stock vendable', couv >= 80 ? 'green' : couv >= 60 ? 'amber' : 'red') +
+    t('Modèles en stock', enStock + ' / ' + m.length, (m.length - enStock) + ' en rupture', 'blue') +
+    t('Pièces vendables', fmt(sv), (st - sv) + ' non vendables sur ' + fmt(st), 'green') +
+    t('Ruptures dispo Kyklos', ruptures.filter(x => x.ky > 0).length, 'modèles à commander tout de suite', 'amber');
+  let hr = '<thead><tr><th>Modèle</th><th>% vol.</th><th>Délai</th><th>EasyPrice</th><th>Kyklos</th><th>Réappro</th></tr></thead><tbody>';
+  ruptures.slice(0, 25).forEach(x => { hr += `<tr><td>${x.p}</td><td>${fmt(x.v, 2)}</td><td>${x.d != null ? Math.round(x.d) + ' j' : '—'}</td><td>${x.px != null ? fmtE(Math.round(x.px)) : '—'}</td><td style="color:${x.ky > 0 ? 'var(--green)' : 'var(--muted)'};font-weight:${x.ky > 0 ? 600 : 400}">${x.ky || 0}</td><td>${x.rp || 0}</td></tr>`; });
+  document.getElementById('gamme-ruptures').innerHTML = hr + (ruptures.length ? '' : '<tr><td colspan="6" style="color:var(--green)">Aucune rupture 👍</td></tr>') + '</tbody>';
+  const nonVend = m.filter(x => (x.st || 0) > (x.sv || 0)).map(x => ({ ...x, motif: (x.st - x.sv) + ' non vendable' + (x.st - x.sv > 1 ? 's' : '') }));
+  const lents = m.filter(x => (x.v || 0) < 0.5 && x.sv >= 3).map(x => ({ ...x, motif: x.sv + ' en stock, rotation lente' }));
+  const aTrav = nonVend.concat(lents.filter(l => !nonVend.some(n => n.p === l.p))).sort((a, b) => (b.st - b.sv) - (a.st - a.sv));
+  let hs = '<thead><tr><th>Modèle</th><th>Vendable</th><th>Total</th><th>% vol.</th><th>À faire</th></tr></thead><tbody>';
+  aTrav.slice(0, 25).forEach(x => { hs += `<tr><td>${x.p}</td><td>${x.sv}</td><td>${x.st}</td><td>${fmt(x.v, 2)}</td><td style="color:var(--amber);font-family:'DM Sans',sans-serif">${x.motif}</td></tr>`; });
+  document.getElementById('gamme-stock').innerHTML = hs + (aTrav.length ? '' : '<tr><td colspan="5" style="color:var(--green)">Rien à signaler</td></tr>') + '</tbody>';
 }
 
 function perfFmt(v, u) {
@@ -2297,13 +2343,14 @@ function renderPerf() {
     const gP = Math.max(0, mbTot * (f.poidsRes - f.poids) / 100);
     return Object.assign({}, f, { dp: f.poids - f.poidsRes, dt: f.taux - f.tauxRes, gT, gP, d: diag(f) });
   }).sort((a, b) => (b.gT + b.gP) - (a.gT + a.gP));
-  let hf = '<thead><tr><th>Famille</th><th>Marge</th><th>Poids (réseau)</th><th>Taux (réseau)</th><th>Rang famille</th><th>Diagnostic</th><th>Si taux réseau</th><th>Si poids réseau</th></tr></thead><tbody>';
+  let hf = '<thead><tr><th>Famille</th><th>Marge</th><th>Poids (réseau)</th><th>Taux (réseau)</th><th>Rang famille</th><th>Couv. gamme</th><th>Diagnostic</th><th>Si taux réseau</th><th>Si poids réseau</th></tr></thead><tbody>';
   lignesF.forEach(f => {
     const c = v => v >= 0 ? 'var(--green)' : 'var(--red)';
     hf += `<tr><td>${f.nom}</td><td>${perfFmt(f.marge, '€')}</td>
       <td>${fmt(f.poids, 1)} % <span style="color:${c(f.dp)};font-size:10px">(${f.dp >= 0 ? '+' : ''}${fmt(f.dp, 1)})</span> <span style="color:var(--muted);font-size:10px">${fmt(f.poidsRes, 1)} %</span></td>
       <td>${fmt(f.taux, 1)} % <span style="color:${c(f.dt)};font-size:10px">(${f.dt >= 0 ? '+' : ''}${fmt(f.dt, 1)})</span> <span style="color:var(--muted);font-size:10px">${fmt(f.tauxRes, 1)} %</span></td>
       <td style="color:${f.position <= RANG_CIBLE ? 'var(--green)' : 'var(--red)'}">${f.position || '—'}e</td>
+      <td>${(() => { const gg = (window.gammeData || []).filter(x => x.familleReseau === f.nom); return gg.length ? gg.map(x => `<span title="${x.famille}" style="color:${gammeCouv(x) >= 80 ? 'var(--green)' : gammeCouv(x) >= 60 ? 'var(--amber)' : 'var(--red)'}">${x.famille.slice(0, 5)}. ${fmt(gammeCouv(x), 0)} %</span>`).join('<br>') : '—'; })()}</td>
       <td style="color:var(--${f.d[1]});font-family:'DM Sans',sans-serif">${f.d[0]}</td>
       <td style="color:${f.gT > 0 ? 'var(--amber)' : 'var(--muted)'}">${f.gT > 0 ? '+' + fmtE(Math.round(f.gT)) : '—'}</td>
       <td style="color:${f.gP > 0 ? 'var(--amber)' : 'var(--muted)'}">${f.gP > 0 ? '+' + fmtE(Math.round(f.gP)) : '—'}</td></tr>`;
