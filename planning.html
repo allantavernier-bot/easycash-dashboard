@@ -518,7 +518,7 @@ body.halloween .hw-bat{position:fixed;font-size:22px;pointer-events:none;z-index
       oninput="window.onPinInput(this.value)"
       onkeydown="if(event.key==='Enter') window.tryLoginInput()">
     <button class="sbmit" style="width:100%;margin-top:4px" onclick="window.tryLoginInput()">Connexion</button>
-    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 24/12/2026 · <span id="collabs-load-status">chargement équipe…</span></div>
+    <div id="app-version" style="font-size:10px;color:#9A9A96;text-align:center;margin-top:10px">version du 24/12/2026 (2) · <span id="collabs-load-status">chargement équipe…</span></div>
   </div>
 </div>
 
@@ -1169,6 +1169,8 @@ const USERS = {
   remy:    {name:'Rémy Cardon',        short:'Rémy',    role:'Vendeur / Acheteur',    pin:'4628', admin:false, bg:'#EEF7E6',ct:'#2F6410', magasin:'abbeville'},
   julie:   {name:'Julie Vilbert',      short:'Julie',   role:'Vendeuse / Acheteuse',  pin:'4735', admin:false, bg:'#FBE9F5',ct:'#7A1F5C', magasin:'abbeville', active:false}, // supprimée le 23/10/2026
   ludovic: {name:'Ludovic Journée',    short:'Ludovic', role:'Vendeur / Acheteur',    pin:'4851', admin:false, bg:'#F2EEFF',ct:'#45309A', magasin:'abbeville'},
+  // Ajout 24/12/2026 : alternance 35h à Abbeville, à partir du lundi 04/01/2027 (jours de formation à définir)
+  marwa:   {name:'Marwa Oukhouya',     short:'Marwa',   role:'Vendeuse · Alternance', pin:'4963', admin:false, bg:'#FFF1E0',ct:'#8A4A00', magasin:'abbeville'},
   // Compte RH (30/11/2026) : lecture seule — plannings de tous les magasins sur une page + Demandes (consultation)
   rh:      {name:'Ressources humaines', short:'RH',     role:'RH · consultation',     pin:'3191', admin:false, bg:'#EFEFED',ct:'#2A2A28', magasin:'all'}
 };
@@ -1184,7 +1186,7 @@ const SIDS = ['anthony','cathy','hubert','manon'];
 const SKILLS = {
   allan:['buy','sell','jew'], anthony:['buy','sell'],
   cathy:['sell','jew'], hubert:['buy','sell'], manon:['sell'], lucie:['sell'],
-  kevin:['sell'], jeremy:['buy','sell'], remy:['buy','sell'], julie:['buy','sell'], ludovic:['buy','sell']
+  kevin:['sell'], jeremy:['buy','sell'], remy:['buy','sell'], julie:['buy','sell'], ludovic:['buy','sell'], marwa:['sell']
 };
 function skillsOf(uid){ return SKILLS[uid] || ['sell']; }
 const BASE_SCHEDULE = {
@@ -1199,8 +1201,11 @@ const BASE_SCHEDULE = {
   jeremy: {h:35,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}},
   remy:   {h:35,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}},
   julie:  {h:35,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}},
-  ludovic:{h:25,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}}
+  ludovic:{h:25,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}},
+  marwa:  {h:35,lun:{type:'off'},mar:{type:'off'},mer:{type:'off'},jeu:{type:'off'},ven:{type:'off'},sam:{type:'off'}}
 };
+// Arrivée dans le planning (24/12/2026) : le collaborateur n'apparaît qu'à partir de la semaine de son entrée
+const DEBUT_PLANNING = { marwa: '2027-01-04' };
 // Semaine type de Kévin (alternance 35h dont 5h de formation lundi et mardi matin)
 const KEVIN_SEMAINE_TYPE = {
   lun:{type:'full',prep:'09h30',mat:'09h30–12h00',apm:'14h00–19h15',mins:455,horsObjMins:150,horsObjLabel:'Formation'},
@@ -1242,7 +1247,10 @@ function userMagasin(uid, dISO){
 function sidsAt(dISO){
   const ref = dISO || scopeISO || isoAuj();
   return Object.keys(USERS).filter(uid =>
-    uid !== 'allan' && USERS[uid].active !== false && BASE_SCHEDULE[uid] && userMagasin(uid, ref) === curMag);
+    uid !== 'allan' && USERS[uid].active !== false && BASE_SCHEDULE[uid] && userMagasin(uid, ref) === curMag
+    && !(DEBUT_PLANNING[uid] && lundiDeISO(ref) < lundiDeISO(DEBUT_PLANNING[uid])));
+}
+function lundiDeISO(dISO){ const d = new Date(dISO + 'T12:00:00'); const k = d.getDay() === 0 ? 6 : d.getDay() - 1; d.setDate(d.getDate() - k); return iso(d);
 }
 // SIDS = salariés du magasin de la session (Allan à part)
 // Collaborateurs supprimés (Équipe & PIN) : restent inactifs même s'ils ont une fiche en dur dans USERS.
@@ -1282,7 +1290,8 @@ function applyMagasinScope(dISO){
   if (typeof STATE !== 'undefined') appliquerSuppressions();
   const ref = scopeISO || isoAuj();
   const ids = Object.keys(USERS).filter(uid => uid !== 'allan' && USERS[uid].active !== false && BASE_SCHEDULE[uid]
-    && (visibleDans(uid, curMag, ref) || aCreneauIci(uid, ref)));
+    && (visibleDans(uid, curMag, ref) || aCreneauIci(uid, ref))
+    && (!(DEBUT_PLANNING[uid] && lundiDeISO(ref) < lundiDeISO(DEBUT_PLANNING[uid])) || aCreneauIci(uid, ref)));
   SIDS.splice(0, SIDS.length, ...ids);
 }
 function scopeSemaine(off){ const w = iso(monday(off)); if (scopeISO !== w) applyMagasinScope(w); }
@@ -1618,7 +1627,7 @@ function minsFormation(uid, dISO){ return Math.round(contratH(uid, dISO) * 60 / 
 // ── COLLABORATEURS HORS OBJECTIFS ──
 // N'ont pas d'objectif individuel, mais leur marge réduit l'objectif du reste de l'équipe
 // (comme Allan et Libre Service). Réglable dans Équipe & PIN (case « Hors objectifs »).
-const HORS_OBJ_DEFAUT = ['kevin', 'matthieu'];
+const HORS_OBJ_DEFAUT = ['kevin', 'matthieu', 'marwa']; // Marwa (alternance) : comme Kévin à son arrivée — réglable dans Équipe & PIN
 function prenomKey(uid){
   const n = ((USERS[uid] && USERS[uid].name) || uid).split(' ')[0];
   return n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1980,7 +1989,7 @@ function tryLogin(){
     loadState().then(()=>{
       syncCollabsFromState();
       migrateCoefsHist();
-      seedNouveauxCollabs();
+      seedNouveauxCollabs().then(seedMarwa20261224);
       // Afficher les éléments admin si l'utilisateur est admin
       majVisibiliteDroits(uid);
       renderAll();updateNotifBadge();if(!estRH(uid))verifierSignatureAuLogin(uid);
@@ -3789,6 +3798,38 @@ async function seedNouveauxCollabs(){
     console.error('seedNouveauxCollabs error:', e);
     STATE.collabs = prevCollabs; STATE.seeds = prevSeeds;
     Object.keys(slotUpd).forEach(k=>delete STATE.slotOverrides[k]);
+  }
+}
+
+// Création unique (24/12/2026) : Marwa Oukhouya dans Équipe & PIN (Abbeville, 35h, alternance, hors objectifs)
+// + date d'entrée 04/01/2027 pour le décompte des congés. Ne modifie aucune donnée existante.
+async function seedMarwa20261224(){
+  if(!isAdmin(cur)) return;
+  if(STATE.seeds && STATE.seeds['2026-12-24']) return;
+  if((STATE.collabs_supprimes||[]).includes('marwa')) return;
+  const cl = (STATE.collabs && STATE.collabs.length) ? STATE.collabs.map(c=>({...c})) : getActiveCollabs().map(c=>({...c}));
+  const seeds = { ...(STATE.seeds||{}), '2026-12-24': true };
+  const args = ['seeds', seeds];
+  if(!cl.some(c=>c.id==='marwa')){
+    const u = USERS.marwa; const pinsPris = new Set(cl.map(c=>String(c.pin)));
+    let pin = u.pin; while(pinsPris.has(pin)) pin = String(3000 + Math.floor(Math.random()*6999));
+    u.pin = pin;
+    cl.push({id:'marwa', nom:u.name, short:u.short, role:u.role, h:35, pin, coef:100, email:'',
+             bg:u.bg, ct:u.ct, admin:false, magasin:'abbeville', magasins_acces:[], active:true, horsObjectifs:true});
+    args.push('collabs', cl);
+  }
+  const aEntree = STATE.soldes && STATE.soldes.vals && STATE.soldes.vals.marwa && STATE.soldes.vals.marwa.entree;
+  if(!aEntree) args.push(new FieldPath('soldes','vals','marwa','entree'), DEBUT_PLANNING.marwa);
+  const prev = { collabs: STATE.collabs, seeds: STATE.seeds };
+  STATE.seeds = seeds; if(args.includes('collabs')) STATE.collabs = cl;
+  if(!aEntree){ if(!STATE.soldes) STATE.soldes={arrete:'',echeanceCP:'',echeanceRTT:'',mode:'ouvrables',modeV:2,vals:{}}; if(!STATE.soldes.vals) STATE.soldes.vals={}; STATE.soldes.vals.marwa = {...(STATE.soldes.vals.marwa||{}), entree: DEBUT_PLANNING.marwa}; }
+  try {
+    await updateDoc(STATE_DOC, ...args);
+    syncCollabsFromState(); renderAll();
+    toast('✓ Marwa ajoutée (Abbeville, 35h, alternance) — PIN ' + USERS.marwa.pin);
+  } catch(e){
+    console.error('seedMarwa error:', e);
+    STATE.collabs = prev.collabs; STATE.seeds = prev.seeds;
   }
 }
 
